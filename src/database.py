@@ -160,6 +160,12 @@ class LiteDatabase:
                           (block_id, block_id))
         self.conn.commit()
 
+    def clear_all_blocks(self):
+        """전체 재인덱싱을 위해 모든 블록/링크 삭제"""
+        self.conn.execute("DELETE FROM memo_blocks")
+        self.conn.execute("DELETE FROM memo_links")
+        self.conn.commit()
+
     def search_blocks(self, keyword: str = '', po_account: str = '',
                       customer_no: str = '', cpty_account: str = '',
                       cpty_name: str = '', memo_date: str = '') -> list[dict]:

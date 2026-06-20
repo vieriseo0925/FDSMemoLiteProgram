@@ -115,8 +115,28 @@ def get_all_suggestions(word: str) -> list[tuple[str, str]]:
     return results[:8]
 
 
+def korean_amount(num: int) -> str:
+    """정수를 한국식 화폐 단위(조/억/만)로 표기. 예: 150000000 → '1억 5,000만'"""
+    if num <= 0:
+        return f"{num:,}"
+    parts = []
+    rest = num
+    for value, name in ((10**12, '조'), (10**8, '억'), (10**4, '만')):
+        q = rest // value
+        if q:
+            parts.append(f"{q:,}{name}")
+            rest %= value
+    if rest:
+        parts.append(f"{rest:,}")
+    return " ".join(parts)
+
+
 def format_amount(text: str) -> str | None:
-    """숫자 텍스트를 콤마 포함 금액 형식으로 변환. 변환 불가면 None."""
+    """숫자 텍스트를 콤마 포함 금액 형식으로 변환. 변환 불가면 None.
+
+    '원'이 붙으면 대한민국 화폐로 인식해 콤마 + 한국식 단위를 함께 표기.
+    예: '1000000원' → '1,000,000원 (100만원)'
+    """
     cleaned = text.replace(',', '').replace('원', '').strip()
     if not cleaned.isdigit():
         return None
@@ -124,10 +144,89 @@ def format_amount(text: str) -> str | None:
     has_won = text.strip().endswith('원')
     if len(cleaned) < 4:
         return None
-    # 계좌번호 길이(10자리 이상)는 금액으로 처리하지 않음
-    if not has_won and len(cleaned) >= 10:
+    # '원'이 없으면 금액으로 처리하지 않음 (계좌번호 오인식 방지)
+    if not has_won:
         return None
-    return f"{num:,}{'원' if has_won else ''}"
+    # 원 단위: 만 단위 이상이면 한국식 표기를 괄호로 덧붙임
+    if num >= 10000:
+        kor = korean_amount(num)
+        if kor and kor != f"{num:,}":
+            return f"{num:,}원 ({kor}원)"
+    return f"{num:,}원"
+
+
+# ──────────────────────────────────────────────
+# 은행별 계좌번호 자릿수/하이픈 패턴
+# (금융결제원·은행 공시 자료 기반, 일부 인터넷은행은 통용 형식)
+# 같은 은행이라도 신/구 체계가 병행되어 여러 패턴을 허용
+# ──────────────────────────────────────────────
+BANK_ACCT_PATTERNS: dict[str, list[tuple]] = {
+    '국민은행':     [(6, 2, 6)],                 # 14
+    '신한은행':     [(3, 3, 6), (3, 2, 6)],      # 12(신) / 11(구)
+    '우리은행':     [(4, 3, 6)],                 # 13
+    '하나은행':     [(3, 6, 5)],                 # 14
+    '농협은행':     [(3, 4, 4, 2), (6, 2, 6)],   # 13 / 구 14
+    '기업은행':     [(3, 6, 2, 3)],              # 14
+    'SC제일은행':   [(3, 2, 6)],                 # 11
+    '한국씨티은행': [(3, 6, 3)],                 # 12
+    '산업은행':     [(3, 6, 3)],                 # 12 (추정)
+    '부산은행':     [(3, 4, 4, 2)],              # 13
+    '경남은행':     [(3, 4, 4, 2)],              # 13 (추정)
+    '대구은행':     [(3, 2, 6, 1), (3, 2, 6)],   # 12 / 11
+    '카카오뱅크':   [(4, 2, 7)],                 # 13 (3333-xx-xxxxxxx)
+    '케이뱅크':     [(3, 3, 6)],                 # 12 (통용)
+    '토스뱅크':     [(4, 4, 4)],                 # 12 (통용)
+    '우체국':       [(6, 2, 6), (3, 2, 7)],      # 14(구) / 12(우편대체·지로)
+}
+
+
+def resolve_bank(word: str) -> str | None:
+    """단어(약어 또는 정식명)를 BANK_ACCT_PATTERNS의 정규 은행명으로 해석"""
+    if word in BANK_ACCT_PATTERNS:
+        return word
+    full = BANK_ABBR.get(word)
+    if full and full in BANK_ACCT_PATTERNS:
+        return full
+    return None
+
+
+def format_bank_account(bank_word: str, digits: str) -> str | None:
+    """은행명 + 숫자열을 해당 은행 패턴의 하이픈 형식으로 변환. 매칭 없으면 None.
+
+    예: format_bank_account('신한', '110123456789') → '110-123-456789'
+    """
+    canon = resolve_bank(bank_word)
+    if not canon:
+        return None
+    digits = digits.replace('-', '')
+    if not digits.isdigit():
+        return None
+    for groups in BANK_ACCT_PATTERNS[canon]:
+        if sum(groups) == len(digits):
+            parts = []
+            i = 0
+            for g in groups:
+                parts.append(digits[i:i + g])
+                i += g
+            return '-'.join(parts)
+    return None
+
+
+# 하이픈 포함 계좌번호 후보 (그룹 2~4개) — 길이 필터로 날짜 등 오검출 방지
+HYPHEN_ACCT = re.compile(r'\b\d{2,6}(?:-\d{1,7}){1,3}\b')
+
+
+def detect_accounts(text: str) -> list[tuple[int, int]]:
+    """우체국 + 하이픈 형식 계좌번호의 (start, end) 위치 목록 (총 10~14자리)"""
+    spans = []
+    seen = set()
+    for m in HYPHEN_ACCT.finditer(text):
+        digits = m.group(0).replace('-', '')
+        if 10 <= len(digits) <= 14:
+            span = (m.start(), m.end())
+            spans.append(span)
+            seen.add(span)
+    return spans
 
 
 def detect_po_account(text: str) -> list[dict]:
