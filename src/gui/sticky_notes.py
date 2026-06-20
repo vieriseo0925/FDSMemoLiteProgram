@@ -144,6 +144,17 @@ class StickyNote(tk.Toplevel):
         )
         self.text_area.pack(fill="both", expand=True, padx=2, pady=(0, 4))
 
+        # overrideredirect 창은 WM가 키보드 포커스를 자동으로 주지 않으므로
+        # 클릭 시 명시적으로 포커스를 가져온다 (입력/붙여넣기 가능하게)
+        for w in (self, header, self.text_area):
+            w.bind("<Button-1>", self._take_focus, add="+")
+
+        # 우클릭 편집 메뉴 + 클립보드 단축키
+        self._build_context_menu()
+        self.text_area.bind("<Button-3>", self._show_context_menu)
+        self.text_area.bind("<Control-v>", lambda e: (self._paste(), "break")[1])
+        self.text_area.bind("<Control-a>", self._select_all)
+
         # ── 리사이즈 핸들 ──
         resize = tk.Frame(self, bg=color, width=14, height=14, cursor="size_nw_se")
         resize.place(relx=1.0, rely=1.0, anchor="se")
@@ -251,6 +262,48 @@ class StickyNote(tk.Toplevel):
             self._on_close(self.note_id)
         self.destroy()
 
+    # ── 포커스 / 클립보드 편집 ──
+    def _take_focus(self, event=None):
+        try:
+            self.focus_force()
+            self.text_area.focus_set()
+        except Exception:
+            pass
+
+    def _build_context_menu(self):
+        m = tk.Menu(self, tearoff=0)
+        m.add_command(label="잘라내기",
+                      command=lambda: self.text_area.event_generate("<<Cut>>"))
+        m.add_command(label="복사",
+                      command=lambda: self.text_area.event_generate("<<Copy>>"))
+        m.add_command(label="붙여넣기", command=self._paste)
+        m.add_separator()
+        m.add_command(label="전체 선택", command=self._select_all)
+        self._ctx_menu = m
+
+    def _show_context_menu(self, event):
+        self.text_area.focus_set()
+        try:
+            self._ctx_menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            self._ctx_menu.grab_release()
+
+    def _paste(self):
+        try:
+            text = self.clipboard_get()
+        except Exception:
+            return
+        try:
+            self.text_area.delete("sel.first", "sel.last")
+        except Exception:
+            pass
+        self.text_area.insert("insert", text)
+        self._schedule_save()
+
+    def _select_all(self, event=None):
+        self.text_area.tag_add("sel", "1.0", "end-1c")
+        return "break"
+
 
 class StickyNoteManager:
     """
@@ -264,6 +317,25 @@ class StickyNoteManager:
         self.root = root
         self.db = db
         self._windows: dict[int, StickyNote] = {}
+        # 메모장 '항상위'가 켜지면 포스트잇도 최상단으로 끌어올리기 위한 플래그
+        self._force_topmost = False
+
+    def set_all_topmost(self, topmost: bool):
+        """모든 포스트잇을 최상단으로(또는 핀 상태로 복원). 메모장 항상위와 연동."""
+        self._force_topmost = topmost
+        for win in list(self._windows.values()):
+            self._apply_topmost(win)
+
+    def _apply_topmost(self, win: "StickyNote"):
+        try:
+            if self._force_topmost:
+                win.attributes("-topmost", True)
+                win.lift()
+            else:
+                # 개별 핀 상태로 복원
+                win.attributes("-topmost", bool(win.note_data.get('is_pinned', 0)))
+        except Exception:
+            pass
 
     def restore_all(self):
         """DB에서 모든 포스트잇 복원"""
@@ -298,6 +370,9 @@ class StickyNoteManager:
             on_close=self._on_note_closed,
         )
         self._windows[note_id] = win
+        # 메모장 항상위가 켜진 상태면 새 포스트잇도 최상단으로
+        if self._force_topmost:
+            self._apply_topmost(win)
 
     def _on_note_closed(self, note_id: int):
         self._windows.pop(note_id, None)
@@ -316,9 +391,8 @@ class StickyNoteManager:
                     pass
 
     def open_manager_dialog(self, parent):
-        """포스트잇 목록 관리 다이얼로그"""
-        dlg = StickyNoteListDialog(parent, self.db, self)
-        dlg.grab_set()
+        """포스트잇 목록 관리 다이얼로그 (비모달: 열어둔 채 포스트잇 편집 가능)"""
+        StickyNoteListDialog(parent, self.db, self)
 
 
 class StickyNoteListDialog(ctk.CTkToplevel):
@@ -344,18 +418,40 @@ class StickyNoteListDialog(ctk.CTkToplevel):
                       fg_color="#00897B",
                       command=self._new_note).pack(side="right")
 
+        # 검색 바 (내용 실시간 필터)
+        search = ctk.CTkFrame(self, fg_color="transparent")
+        search.pack(fill="x", padx=12, pady=(0, 4))
+        self._search_entry = ctk.CTkEntry(
+            search, placeholder_text="🔍 포스트잇 내용 검색", height=30)
+        self._search_entry.pack(side="left", fill="x", expand=True)
+        self._search_entry.bind("<KeyRelease>", lambda e: self._load())
+        ctk.CTkButton(search, text="초기화", width=60, height=30,
+                      fg_color=("gray65", "gray35"),
+                      command=self._clear_search).pack(side="left", padx=(6, 0))
+
         self._scroll = ctk.CTkScrollableFrame(self, fg_color="transparent")
         self._scroll.pack(fill="both", expand=True, padx=12, pady=4)
 
         ctk.CTkButton(self, text="닫기", width=80,
                       command=self.destroy).pack(anchor="e", padx=12, pady=8)
 
+    def _clear_search(self):
+        self._search_entry.delete(0, "end")
+        self._load()
+
     def _load(self):
         for w in self._scroll.winfo_children():
             w.destroy()
         notes = self.db.get_all_sticky_notes()
+
+        keyword = self._search_entry.get().strip().lower()
+        if keyword:
+            notes = [n for n in notes
+                     if keyword in (n.get('content', '') or '').lower()]
+
         if not notes:
-            ctk.CTkLabel(self._scroll, text="포스트잇이 없습니다.",
+            msg = "검색 결과가 없습니다." if keyword else "포스트잇이 없습니다."
+            ctk.CTkLabel(self._scroll, text=msg,
                          text_color="gray50").pack(pady=20)
             return
         for note in notes:

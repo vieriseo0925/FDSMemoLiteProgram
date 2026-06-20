@@ -14,7 +14,8 @@ import customtkinter as ctk
 
 from src.utils.autocomplete import (
     DEFAULT_FONT, ALL_ABBR, BANK_ABBR, FORMAT_RULES,
-    format_amount, detect_po_account, get_all_suggestions,
+    format_amount, detect_po_account, detect_accounts,
+    format_bank_account, get_all_suggestions,
 )
 
 # ──────────────────────────────────────────────────
@@ -406,20 +407,32 @@ class LiteRichTextEditor(ctk.CTkFrame):
     # ──────────────────────────────
     def _insert_block_separator(self, event=None):
         now = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-        sep = f"\n══════ {now} ══════\n\n"
+        sep = f"\n{self._build_separator_line(now)}\n\n"
         self.editor.insert(tk.INSERT, sep)
-        # 구분선 태그 적용
-        pos = self.editor.index(tk.INSERT)
-        lines = self.editor.get("1.0", tk.END).split('\n')
-        for i, line in enumerate(lines):
-            if f"══════ {now}" in line:
-                start = f"{i+1}.0"
-                end = f"{i+1}.end"
-                self.editor.tag_add("block_sep", start, end)
-                break
+        # 구분선 태그 적용 (정규식 기반 재태깅 재사용)
+        self._apply_block_sep_tags()
         if self._on_block_insert:
             self._on_block_insert()
         return "break"
+
+    def _build_separator_line(self, now: str) -> str:
+        """편집창 폭을 채우도록 ═ 길이를 동적 계산한 구분선 생성"""
+        import tkinter.font as tkfont
+        mid = f"  {now}  "
+        side = 30  # 폭 측정 실패 시 기본값
+        try:
+            self.editor.update_idletasks()
+            fnt = tkfont.Font(root=self.editor, font=self.editor.cget("font"))
+            avail = self.editor.winfo_width() - 40  # 좌우 여백 여유
+            bar_px = fnt.measure("═")
+            mid_px = fnt.measure(mid)
+            if avail > 0 and bar_px > 0:
+                bars_total = int((avail - mid_px) / bar_px)
+                side = max(4, bars_total // 2)
+        except Exception:
+            pass
+        bar = "═" * side
+        return f"{bar}{mid}{bar}"
 
     # ──────────────────────────────
     # Space/Enter 자동완성
@@ -437,12 +450,22 @@ class LiteRichTextEditor(ctk.CTkFrame):
         start_idx = f"{line_num}.{start_col}"
         end_idx = f"{line_num}.{end_col}"
 
-        # 금액 포맷
+        # 금액 포맷 ('원'이 붙은 경우만)
         formatted = format_amount(word)
         if formatted and formatted != word:
             self.editor.delete(start_idx, end_idx)
             self.editor.insert(start_idx, formatted)
             return
+
+        # 은행 계좌번호 자동 하이픈: 앞 단어가 은행명이고 현재 단어가 숫자열일 때
+        if word.isdigit():
+            tokens = line_to_cursor.split()
+            if len(tokens) >= 2:
+                acct = format_bank_account(tokens[-2], word)
+                if acct and acct != word:
+                    self.editor.delete(start_idx, end_idx)
+                    self.editor.insert(start_idx, acct)
+                    return
 
         # 약어 직접 매칭 (단일 결과)
         target = word.rstrip('은행')
@@ -542,11 +565,12 @@ class LiteRichTextEditor(ctk.CTkFrame):
     def _apply_account_highlights(self):
         self.editor.tag_remove("po_account", "1.0", tk.END)
         text = self.editor.get("1.0", tk.END)
-        for acc in detect_po_account(text):
+        # 우체국 + 타행 하이픈 계좌번호 모두 하이라이트
+        for start, end in detect_accounts(text):
             self.editor.tag_add(
                 "po_account",
-                f"1.0+{acc['start']}c",
-                f"1.0+{acc['end']}c"
+                f"1.0+{start}c",
+                f"1.0+{end}c"
             )
 
     def _apply_wiki_links(self):
@@ -626,6 +650,20 @@ class LiteRichTextEditor(ctk.CTkFrame):
         self._define_tags()
         if self.db:
             self.db.set_setting('font_size', size)
+
+    def reload_font_from_db(self):
+        """설정 변경 후 DB의 폰트 설정을 에디터에 즉시 반영"""
+        if not self.db:
+            return
+        try:
+            self._font_family = self.db.get_setting('font_family', DEFAULT_FONT)
+            self._font_size = int(self.db.get_setting('font_size', '13'))
+        except Exception:
+            return
+        self.editor.configure(font=(self._font_family, self._font_size))
+        self._define_tags()
+        self._font_combo.set(self._font_family)
+        self._size_combo.set(str(self._font_size))
 
     # ──────────────────────────────
     # 내부 검색

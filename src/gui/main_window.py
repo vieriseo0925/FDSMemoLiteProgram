@@ -26,27 +26,14 @@ class SearchBar(ctk.CTkFrame):
         self._build()
 
     def _build(self):
-        # 검색어 입력
+        # 통합 검색어 입력 (계좌번호·이름·내용 모두 본문에서 검색)
         self._keyword = ctk.CTkEntry(
             self, placeholder_text="🔍 전체 검색 (메모 내용, 계좌번호, 이름...)",
-            width=280, height=32
+            height=32
         )
-        self._keyword.pack(side="left", padx=(10, 4), pady=6)
+        self._keyword.pack(side="left", fill="x", expand=True,
+                           padx=(10, 4), pady=6)
         self._keyword.bind("<Return>", lambda e: self._search())
-
-        # 필터 필드
-        fields = [
-            ("우체국계좌", "_f_po"),
-            ("고객번호", "_f_cust"),
-            ("상대계좌", "_f_cpty"),
-            ("날짜(YYYY-MM-DD)", "_f_date"),
-        ]
-        for placeholder, attr in fields:
-            e = ctk.CTkEntry(self, placeholder_text=placeholder,
-                             width=140, height=32)
-            e.pack(side="left", padx=3, pady=6)
-            e.bind("<Return>", lambda ev: self._search())
-            setattr(self, attr, e)
 
         ctk.CTkButton(
             self, text="검색", width=70, height=32,
@@ -58,23 +45,16 @@ class SearchBar(ctk.CTkFrame):
             self, text="초기화", width=60, height=32,
             fg_color=("gray65", "gray35"),
             command=self._clear
-        ).pack(side="left", padx=2, pady=6)
+        ).pack(side="left", padx=(2, 10), pady=6)
 
     def _search(self):
-        self._on_search(
-            keyword=self._keyword.get().strip(),
-            po_account=self._f_po.get().strip(),
-            customer_no=self._f_cust.get().strip(),
-            cpty_account=self._f_cpty.get().strip(),
-            memo_date=self._f_date.get().strip(),
-        )
+        self._on_search(keyword=self._keyword.get().strip())
 
     def _clear(self):
-        for attr in ("_keyword", "_f_po", "_f_cust", "_f_cpty", "_f_date"):
-            try:
-                getattr(self, attr).delete(0, "end")
-            except Exception:
-                pass
+        try:
+            self._keyword.delete(0, "end")
+        except Exception:
+            pass
         self._on_search()
 
     def get_keyword(self) -> str:
@@ -213,6 +193,10 @@ class LiteMainWindow(ctk.CTkFrame):
         self._save_timer = None
         self._graph_win = None
         self._current_search: dict = {}
+        # 에디터 블록 인덱스 → DB 블록 id 매핑 (본문 순서 유지)
+        self._block_ids: list[int] = []
+        # 메모장 항상 위 표시 상태 (설정에서 복원)
+        self._always_on_top = self.db.get_setting('always_on_top', '0') == '1'
 
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(2, weight=1)
@@ -230,6 +214,30 @@ class LiteMainWindow(ctk.CTkFrame):
 
         # 포스트잇 복원
         self.sticky_mgr.restore_all()
+
+        # 항상 위 설정 복원 적용
+        self._apply_always_on_top()
+
+    # ──────────────────────────────
+    # 항상 위 (always on top)
+    # ──────────────────────────────
+    def _toggle_always_on_top(self):
+        self._always_on_top = not self._always_on_top
+        self.db.set_setting('always_on_top', '1' if self._always_on_top else '0')
+        self._apply_always_on_top()
+
+    def _apply_always_on_top(self):
+        root = self._find_root()
+        try:
+            root.attributes("-topmost", self._always_on_top)
+        except Exception:
+            pass
+        # 포스트잇도 함께 최상단으로 (메모장에 가려지지 않도록)
+        self.sticky_mgr.set_all_topmost(self._always_on_top)
+        if self._always_on_top:
+            self._top_btn.configure(text="📌 항상위 ON", fg_color="#D32F2F")
+        else:
+            self._top_btn.configure(text="📌 항상위", fg_color="#455A64")
 
     # ──────────────────────────────
     # UI 구성
@@ -260,6 +268,15 @@ class LiteMainWindow(ctk.CTkFrame):
                 font=ctk.CTkFont(size=12),
                 command=cmd
             ).pack(side="right", padx=6, pady=10)
+
+        # 항상 위 토글 버튼
+        self._top_btn = ctk.CTkButton(
+            hdr, text="📌 항상위", width=90, height=32,
+            fg_color="#455A64", hover_color="#263238",
+            font=ctk.CTkFont(size=12),
+            command=self._toggle_always_on_top
+        )
+        self._top_btn.pack(side="right", padx=6, pady=10)
 
         # 포스트잇 버튼 (강조)
         ctk.CTkButton(
@@ -326,7 +343,8 @@ class LiteMainWindow(ctk.CTkFrame):
             lambda e: self._search_bar._keyword.focus_set() or "break"
         )
         # 내용 변경 시 사이드바 갱신 (1.5초 딜레이)
-        self._editor.editor.bind("<KeyRelease>", self._on_content_change)
+        # add="+" 필수: 에디터 자체의 KeyRelease 핸들러(자동완성/서식)를 덮어쓰지 않도록
+        self._editor.editor.bind("<KeyRelease>", self._on_content_change, add="+")
 
     def _build_status_bar(self):
         sb = ctk.CTkFrame(self, height=32,
@@ -366,6 +384,7 @@ class LiteMainWindow(ctk.CTkFrame):
     def _load_memo(self):
         content = self.db.load_free_memo()
         self._editor.set_content(content)
+        self._index_blocks()
         self._refresh_sidebar()
         self._set_status("메모 로드 완료")
 
@@ -378,11 +397,11 @@ class LiteMainWindow(ctk.CTkFrame):
         self._set_status(f"💾 저장됨  {now}")
 
     def _index_blocks(self):
-        """에디터 블록을 파싱해 DB에 메타데이터 저장"""
+        """에디터 블록을 파싱해 DB에 메타데이터 저장 (전체 재인덱싱)"""
         blocks = self._editor.get_blocks()
-        # 기존 블록 삭제 후 재인덱싱
-        existing = self.db.get_all_blocks()
-        existing_ids = {b['id'] for b in existing}
+        # 기존 블록/링크 전부 삭제 후 본문 순서대로 재생성 (중복 누적 방지)
+        self.db.clear_all_blocks()
+        self._block_ids = []
 
         for b in blocks:
             # 계좌번호 재추출
@@ -396,14 +415,25 @@ class LiteMainWindow(ctk.CTkFrame):
                 'memo_date': b['memo_date'],
                 'tags': [],
             })
-            # 링크 저장
+            self._block_ids.append(bid)
+
+        # 모든 블록 생성 후 링크 저장 (제목 매칭 정확도 확보)
+        for b, bid in zip(blocks, self._block_ids):
             if b.get('links'):
                 self.db.save_links(bid, b['links'])
+
+    def _autosave_interval_ms(self) -> int:
+        try:
+            sec = int(self.db.get_setting('autosave_sec', '5'))
+        except (ValueError, TypeError):
+            sec = 5
+        sec = max(2, sec)  # 최소 2초
+        return sec * 1000
 
     def _schedule_auto_save(self):
         if self._save_timer:
             self.after_cancel(self._save_timer)
-        self._save_timer = self.after(self.AUTO_SAVE_MS, self._auto_save)
+        self._save_timer = self.after(self._autosave_interval_ms(), self._auto_save)
 
     def _auto_save(self):
         self._save_memo()
@@ -428,13 +458,9 @@ class LiteMainWindow(ctk.CTkFrame):
     def _on_block_click(self, block_idx: int):
         self._editor.jump_to_block(block_idx)
         self._sidebar.set_active(block_idx)
-        # 해당 블록의 포스트잇 표시
-        blocks = self._editor.get_blocks()
-        if 0 <= block_idx < len(blocks):
-            db_blocks = self.db.get_all_blocks()
-            if block_idx < len(db_blocks):
-                bid = db_blocks[block_idx]['id']
-                self.sticky_mgr.show_notes_for_block(bid)
+        # 해당 블록의 포스트잇 표시 (본문 순서 ↔ DB id 매핑)
+        if 0 <= block_idx < len(self._block_ids):
+            self.sticky_mgr.show_notes_for_block(self._block_ids[block_idx])
 
     def _on_editor_block_insert(self):
         self.after(200, self._refresh_sidebar)
@@ -466,14 +492,17 @@ class LiteMainWindow(ctk.CTkFrame):
         if keyword:
             count = self._editor.highlight_search(keyword)
             self._set_status(f"검색 '{keyword}': {count}건")
-        elif any([po_account, customer_no, cpty_account]):
-            # 계좌번호 등으로 검색 시 DB 블록 검색
+        elif any([po_account, customer_no, cpty_account, cpty_name]):
+            # 계좌번호/이름 등으로 검색 시 DB 블록 검색
             results = self.db.search_blocks(**self._current_search)
             if results:
-                # 첫 번째 결과 위치로 이동
-                blocks = self._editor.get_blocks()
-                self._set_status(f"DB 검색 결과: {len(results)}건")
+                # 검색어를 본문에서 하이라이트하고 첫 결과로 스크롤
+                term = po_account or cpty_account or customer_no or cpty_name
+                count = self._editor.highlight_search(term) if term else 0
+                self._set_status(
+                    f"DB 검색 {len(results)}건 · 본문 {count}건 하이라이트")
             else:
+                self._editor.clear_search_highlight()
                 self._set_status("검색 결과 없음")
         else:
             self._editor.clear_search_highlight()
@@ -508,17 +537,19 @@ class LiteMainWindow(ctk.CTkFrame):
 
     def _on_graph_node_click(self, block_id: int):
         """그래프 노드 클릭 → 해당 블록으로 에디터 이동"""
-        blocks = self.db.get_all_blocks()
-        for i, b in enumerate(blocks):
-            if b['id'] == block_id:
-                self._on_block_click(i)
-                break
+        if block_id in self._block_ids:
+            self._on_block_click(self._block_ids.index(block_id))
 
     # ──────────────────────────────
     # 설정
     # ──────────────────────────────
     def _open_settings(self):
-        SettingsDialog(self._find_root(), self.db)
+        SettingsDialog(self._find_root(), self.db, on_saved=self._apply_settings)
+
+    def _apply_settings(self):
+        """설정 저장 후 폰트·자동저장 주기를 즉시 반영"""
+        self._editor.reload_font_from_db()
+        self._schedule_auto_save()
 
     # ──────────────────────────────
     # 상태 바
@@ -530,14 +561,31 @@ class LiteMainWindow(ctk.CTkFrame):
 class SettingsDialog(ctk.CTkToplevel):
     """간단 설정 다이얼로그"""
 
-    def __init__(self, parent, db: LiteDatabase):
+    def __init__(self, parent, db: LiteDatabase, on_saved: Optional[callable] = None):
         super().__init__(parent)
         self.db = db
+        self._on_saved = on_saved
         self.title("⚙ 설정")
         self.geometry("420x320")
         self.transient(parent)
-        self.grab_set()
         self._build()
+        self.protocol("WM_DELETE_WINDOW", self._close)
+        # 창이 화면에 그려진 뒤 모달 grab 설정 (조기 grab_set은 불안정)
+        self.after(120, self._safe_grab)
+
+    def _safe_grab(self):
+        try:
+            if self.winfo_exists():
+                self.grab_set()
+        except Exception:
+            pass
+
+    def _close(self):
+        try:
+            self.grab_release()
+        except Exception:
+            pass
+        self.destroy()
 
     def _build(self):
         f = ctk.CTkScrollableFrame(self, fg_color="transparent")
@@ -597,7 +645,7 @@ class SettingsDialog(ctk.CTkToplevel):
                       command=self._save).pack(side="right", padx=4)
         ctk.CTkButton(btn_f, text="닫기", width=80,
                       fg_color=("gray65", "gray35"),
-                      command=self.destroy).pack(side="right", padx=4)
+                      command=self._close).pack(side="right", padx=4)
 
     def _on_theme_change(self, mode: str):
         ctk.set_appearance_mode(mode)
@@ -607,4 +655,10 @@ class SettingsDialog(ctk.CTkToplevel):
         self.db.set_setting('font_size', self._fsize.get())
         self.db.set_setting('autosave_sec', self._autosave.get())
         self.db.set_setting('theme', self._theme.get())
-        self.destroy()
+        # grab 해제 후 창을 먼저 닫아, 콜백 오류가 메인 창을 막지 않도록 함
+        self._close()
+        if self._on_saved:
+            try:
+                self._on_saved()
+            except Exception:
+                pass

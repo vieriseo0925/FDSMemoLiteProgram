@@ -47,10 +47,12 @@ class KnowledgeGraphView(ctk.CTkToplevel):
     - 노드 클릭: 해당 블록으로 이동
     """
 
-    REPULSION = 4000.0
-    ATTRACTION = 0.04
+    REPULSION = 6000.0
+    ATTRACTION = 0.03
     DAMPING = 0.85
-    SIM_STEPS = 80
+    SIM_STEPS = 140
+    CENTER_PULL = 0.002
+    MIN_SEP = GraphNode.RADIUS * 2 + 26  # 노드 간 최소 간격 (겹침 방지)
 
     def __init__(self, parent, db,
                  on_node_click: Optional[Callable] = None):
@@ -73,6 +75,8 @@ class KnowledgeGraphView(ctk.CTkToplevel):
         self._load_data()
         self._layout()
         self._render()
+        # 캔버스 크기가 확정된 뒤 화면에 꽉 맞게 자동 배치
+        self.after(80, self._fit_view)
 
     # ──────────────────────────────
     # UI 구성
@@ -162,26 +166,39 @@ class KnowledgeGraphView(ctk.CTkToplevel):
     # ──────────────────────────────
     def _layout(self):
         nodes = list(self._nodes.values())
-        if not nodes:
+        n = len(nodes)
+        if n == 0:
             return
 
-        cx = self.winfo_width() / 2 or 400
-        cy = self.winfo_height() / 2 or 300
+        # 초기 배치: 격자형으로 고르게 펼쳐 시작 (중앙 뭉침/겹침 방지)
+        cols = max(1, int(math.ceil(math.sqrt(n))))
+        spacing = self.MIN_SEP + 30
+        for i, node in enumerate(nodes):
+            r, c = divmod(i, cols)
+            node.x = c * spacing
+            node.y = r * spacing
+            node.vx = node.vy = 0.0
 
-        for _ in range(self.SIM_STEPS):
-            # 척력
-            for i, n in enumerate(nodes):
-                for j, m in enumerate(nodes):
-                    if i >= j:
-                        continue
-                    dx = n.x - m.x
-                    dy = n.y - m.y
-                    dist = max(math.hypot(dx, dy), 1.0)
+        rows = math.ceil(n / cols)
+        cx = (cols - 1) * spacing / 2
+        cy = (rows - 1) * spacing / 2
+
+        # 노드가 많으면 반복 횟수를 줄여 UI 멈춤 방지 (격자+충돌해소로 품질 유지)
+        steps = self.SIM_STEPS if n <= 120 else max(50, int(self.SIM_STEPS * 120 / n))
+        for _ in range(steps):
+            # 척력 (모든 쌍)
+            for i in range(n):
+                a = nodes[i]
+                for j in range(i + 1, n):
+                    b = nodes[j]
+                    dx = a.x - b.x
+                    dy = a.y - b.y
+                    dist = max(math.hypot(dx, dy), 0.01)
                     force = self.REPULSION / (dist * dist)
                     fx = force * dx / dist
                     fy = force * dy / dist
-                    n.vx += fx; n.vy += fy
-                    m.vx -= fx; m.vy -= fy
+                    a.vx += fx; a.vy += fy
+                    b.vx -= fx; b.vy -= fy
 
             # 인력 (엣지)
             for edge in self._edges:
@@ -191,21 +208,64 @@ class KnowledgeGraphView(ctk.CTkToplevel):
                     continue
                 dx = tgt.x - src.x
                 dy = tgt.y - src.y
-                dist = max(math.hypot(dx, dy), 1.0)
+                dist = max(math.hypot(dx, dy), 0.01)
                 force = self.ATTRACTION * dist
                 fx = force * dx / dist
                 fy = force * dy / dist
                 src.vx += fx; src.vy += fy
                 tgt.vx -= fx; tgt.vy -= fy
 
-            # 중심 인력 (흩어짐 방지)
-            for n in nodes:
-                n.vx += (cx - n.x) * 0.005
-                n.vy += (cy - n.y) * 0.005
-                n.vx *= self.DAMPING
-                n.vy *= self.DAMPING
-                n.x += n.vx
-                n.y += n.vy
+            # 중심 인력 (약하게 — 흩어짐 방지) + 속도 적분
+            for node in nodes:
+                node.vx += (cx - node.x) * self.CENTER_PULL
+                node.vy += (cy - node.y) * self.CENTER_PULL
+                node.vx *= self.DAMPING
+                node.vy *= self.DAMPING
+                node.x += node.vx
+                node.y += node.vy
+
+            # 충돌 해소: 최소 간격보다 가까운 노드는 서로 밀어냄 (겹침 제거)
+            for i in range(n):
+                a = nodes[i]
+                for j in range(i + 1, n):
+                    b = nodes[j]
+                    dx = a.x - b.x
+                    dy = a.y - b.y
+                    dist = math.hypot(dx, dy)
+                    if dist < self.MIN_SEP:
+                        if dist < 0.01:
+                            # 완전히 겹친 경우 인덱스로 결정적 분리
+                            dx, dy, dist = (i - j) or 1.0, (i + j) or 1.0, 1.0
+                        push = (self.MIN_SEP - dist) / 2.0
+                        ux = dx / dist
+                        uy = dy / dist
+                        a.x += ux * push; a.y += uy * push
+                        b.x -= ux * push; b.y -= uy * push
+
+    def _fit_view(self):
+        """모든 노드가 캔버스에 꽉 차도록 스케일·오프셋 자동 조정"""
+        if not self._nodes:
+            return
+        self._canvas.update_idletasks()
+        cw = self._canvas.winfo_width()
+        ch = self._canvas.winfo_height()
+        if cw < 10 or ch < 10:
+            self.after(80, self._fit_view)
+            return
+
+        xs = [nd.x for nd in self._nodes.values()]
+        ys = [nd.y for nd in self._nodes.values()]
+        minx, maxx = min(xs), max(xs)
+        miny, maxy = min(ys), max(ys)
+        span_w = (maxx - minx) or 1.0
+        span_h = (maxy - miny) or 1.0
+
+        margin = 100  # 노드 반지름 + 여백
+        scale = min((cw - margin) / span_w, (ch - margin) / span_h, 2.0)
+        self._scale = max(0.2, scale)
+        self._offset_x = cw / 2 - (minx + maxx) / 2 * self._scale
+        self._offset_y = ch / 2 - (miny + maxy) / 2 * self._scale
+        self._render()
 
     # ──────────────────────────────
     # 렌더링
@@ -331,4 +391,4 @@ class KnowledgeGraphView(ctk.CTkToplevel):
     def _refresh(self):
         self._load_data()
         self._layout()
-        self._render()
+        self._fit_view()
