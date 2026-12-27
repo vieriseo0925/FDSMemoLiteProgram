@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>포스트잇</title>
+<link rel="stylesheet" href="sticky.css">
+<script type="module" src="js/sticky.js"></script>
+</head>
+<body>
+<header data-tauri-drag-region>
+  <button id="link" title="연결된 메모 열기" hidden></button>
+  <span data-tauri-drag-region class="grow"></span>
+  <button id="colors" title="색상" aria-expanded="false"><svg viewBox="0 0 20 20"><path d="M10 3c3 3.6 5 6 5 8.6a5 5 0 0 1-10 0C5 9 7 6.6 10 3z"/></svg></button>
+  <button id="top" title="항상 위에 표시" aria-pressed="false"><svg viewBox="0 0 20 20"><path d="M7 3h6l-.6 5 2.6 3H5l2.6-3zM10 11v6"/></svg></button>
+  <button id="close" title="닫기 (내용은 보관됩니다)"><svg viewBox="0 0 20 20"><path d="m5.5 5.5 9 9m0-9-9 9"/></svg></button>
+</header>
+<div id="palette" hidden></div>
+<textarea id="text" spellcheck="false" placeholder="입력하면 자동으로 저장됩니다" aria-label="포스트잇 내용"></textarea>
+</body>
+</html>

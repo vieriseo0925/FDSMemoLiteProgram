@@ -1,0 +1,9 @@
+target/
+dist/
+node_modules/
+app/gen/
+
+# 메모 파일에는 고객 정보가 들어 있으므로 절대 올리지 않는다
+*.db
+*.db-*
+backups/

@@ -1,0 +1,20 @@
+[workspace]
+members = ["core", "app"]
+default-members = ["core"]
+resolver = "2"
+
+[workspace.package]
+version = "2.0.0"
+edition = "2021"
+
+# 테스트용 빌드도 실제에 가깝게 빠르게 돈다.
+[profile.dev.package]
+fds-memo-core.opt-level = 1
+regex-automata.opt-level = 1
+libsqlite3-sys.opt-level = 1
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
