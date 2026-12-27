@@ -94,7 +94,8 @@ export function helpDialog() {
     h('h3', {}, '입력 도움'),
     table([
       ['국민 + Space', '국민은행으로 바꿉니다. 바로 Backspace를 누르면 되돌립니다.'],
-      ['10000000원 + Space', '10,000,000원으로 바꿉니다.'],
+      ['신한 110123456789 + Space', '은행명 뒤의 숫자를 110-123-456789로 바꿉니다.'],
+      ['1500000원 + Space', '1,500,000원 (150만원)으로 바꿉니다.'],
       ['[[메모 제목]]', '다른 메모로 가는 링크를 만듭니다. 그래프에서 연결을 볼 수 있습니다.'],
     ]),
   ]);
@@ -102,8 +103,10 @@ export function helpDialog() {
 
 export async function stickyDialog({ memoId, open, onChange }) {
   const box = h('div', {});
+  const find = h('input.find', { type: 'search', placeholder: '포스트잇 내용 검색', 'aria-label': '포스트잇 내용 검색', oninput: () => draw() });
   const draw = async () => {
-    const list = (await call('stickies')).filter((s) => memoId == null || s.memo_id === memoId);
+    const word = find.value.trim().toLowerCase();
+    const list = (await call('stickies')).filter((s) => (memoId == null || s.memo_id === memoId) && s.content.toLowerCase().includes(word));
     box.replaceChildren(...list.map((s) => {
       const el = h('div.st', {},
         h('button', { title: '포스트잇 열기', onclick: () => win('sticky_open', { id: s.id }) },
@@ -119,7 +122,7 @@ export async function stickyDialog({ memoId, open, onChange }) {
       el.style.setProperty('--c', STICKY[s.color] ?? STICKY.yellow);
       return el;
     }));
-    if (!list.length) box.append(h('div.empty', {}, '포스트잇이 없습니다.'));
+    if (!list.length) box.append(h('div.empty', {}, word ? '찾는 내용이 있는 포스트잇이 없습니다.' : '포스트잇이 없습니다.'));
   };
   const add = h('button.primary', { onclick: async () => {
     const s = await call('sticky_create', { memo_id: memoId ?? null });
@@ -127,7 +130,7 @@ export async function stickyDialog({ memoId, open, onChange }) {
     onChange();
     draw();
   } }, memoId == null ? '새 포스트잇' : '이 메모에 붙이기');
-  const d = dialog(memoId == null ? '포스트잇' : '이 메모의 포스트잇', box, add);
+  const d = dialog(memoId == null ? '포스트잇' : '이 메모의 포스트잇', [memoId == null && find, box], add);
   await draw();
 }
 

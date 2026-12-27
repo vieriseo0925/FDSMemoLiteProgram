@@ -117,6 +117,9 @@ mark { background: var(--find); color: inherit; border-radius: 2px; }
 .status { display: flex; align-items: center; gap: 12px; height: 28px; padding: 0 12px 0 20px; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink3); white-space: nowrap; }
 .status .keys { overflow: hidden; }
 .status kbd { margin-left: 8px; }
+.on-top { padding: 1px 7px; border-radius: 4px; color: var(--ink2); }
+.on-top:hover { background: var(--hover); }
+.on-top[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
 .clock { font-variant-numeric: tabular-nums; padding: 1px 6px; border-radius: 4px; color: var(--ink2); }
 .clock:hover { background: var(--hover); }
 .clock::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; background: #2b8a3e; }
@@ -177,6 +180,7 @@ dialog[open] { display: flex; flex-direction: column; }
 .dlg-body h3 { margin: 18px 0 4px; font-size: 13px; color: var(--ink2); }
 .dlg-body h3:first-child { margin-top: 4px; }
 
+.find { width: 100%; margin-bottom: 10px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--raise); color: var(--ink); }
 .st { display: flex; gap: 10px; align-items: center; padding: 9px 12px; margin-bottom: 6px; border-radius: 7px; background: var(--c); color: #2a2a26; }
 .st > button:first-child { flex: 1; min-width: 0; text-align: left; }
 .st p { margin: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; }

@@ -106,8 +106,25 @@ fn sticky_close(handle: AppHandle, app: State<App>, id: i64) -> Res<()> {
 
 #[tauri::command(async)]
 fn sticky_on_top(window: WebviewWindow, app: State<App>, id: i64, on_top: bool) -> Res<()> {
-    window.set_always_on_top(on_top).map_err(text)?;
+    window.set_always_on_top(on_top || all_on_top(&app.store)).map_err(text)?;
     app.store.update_sticky(id, &StickyPatch { on_top: Some(on_top), ..Default::default() }).map_err(text)
+}
+
+/// 메모장 '항상 위'. 포스트잇이 메모장에 가려지지 않도록 함께 올린다. (설정은 화면이 먼저 저장한다)
+#[tauri::command(async)]
+fn win_on_top(handle: AppHandle, app: State<App>, on_top: bool) -> Res<()> {
+    if let Some(w) = handle.get_webview_window("main") {
+        w.set_always_on_top(on_top).map_err(text)?;
+    }
+    for s in app.store.stickies().map_err(text)? {
+        if let Some(w) = handle.get_webview_window(&sticky_label(s.id)) {
+            w.set_always_on_top(on_top || s.on_top).map_err(text)?;
+        }
+    }
+    Ok(())
+}
+fn all_on_top(store: &Store) -> bool {
+    store.settings().is_ok_and(|s| s.get("always_on_top").is_some_and(|v| v == "1"))
 }
 
 // ─────────────── 포스트잇 창 ───────────────
@@ -134,7 +151,7 @@ fn open_sticky(handle: &AppHandle, store: &Store, id: i64, focus: bool) -> Res<(
         .decorations(false)
         .shadow(true)
         .skip_taskbar(true)
-        .always_on_top(s.on_top)
+        .always_on_top(s.on_top || all_on_top(store))
         .inner_size(s.w as f64, s.h as f64)
         .min_inner_size(180.0, 130.0)
         .visible(false)
@@ -193,6 +210,7 @@ fn create_main(handle: &AppHandle, store: &Store) -> tauri::Result<()> {
         .title("FDS LITE 메모")
         .inner_size(1280.0, 820.0)
         .min_inner_size(860.0, 560.0)
+        .always_on_top(all_on_top(store))
         .center()
         .visible(false)
         .build()?;
@@ -300,7 +318,7 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|handle, _, _| show_main(handle)))
         .invoke_handler(tauri::generate_handler![
             api, win_ready, win_theme, win_open_folder, win_pick_legacy, win_open_memo, win_flushed,
-            sticky_open, sticky_close, sticky_on_top
+            win_on_top, sticky_open, sticky_close, sticky_on_top
         ])
         .setup(move |app| {
             let store = match Store::open(&path, Arc::new(Clock::default())) {

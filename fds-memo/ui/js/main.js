@@ -35,6 +35,8 @@ async function start() {
     titles: () => [...S.rows.values()].filter((r) => r.id !== S.id && r.title).map((r) => r.title),
   });
   ed.dict = [...b.dict.banks, ...b.dict.phrases];
+  ed.accounts = b.dict.accounts;
+  $('on-top').setAttribute('aria-pressed', String(S.settings.always_on_top === '1'));
   setAuto(S.settings.autocomplete !== 'off');
   fillFonts();
   applyFont();
@@ -629,6 +631,12 @@ function bind() {
   });
   $('font').addEventListener('change', (e) => { setSetting('font_family', e.target.value); ed.focus(); });
   $('size').addEventListener('change', (e) => { setSetting('font_size', e.target.value); ed.focus(); });
+  click('on-top', async () => {
+    const on = S.settings.always_on_top !== '1';
+    await setSetting('always_on_top', on ? '1' : '0');
+    $('on-top').setAttribute('aria-pressed', String(on));
+    await win('win_on_top', { onTop: on });
+  });
   click('auto', () => { setAuto(!ed.auto); setSetting('autocomplete', ed.auto ? 'on' : 'off'); });
   document.addEventListener('selectionchange', () => {
     for (const b of $('toolbar').querySelectorAll('[data-cmd]')) b.setAttribute('aria-pressed', String(ed.state(b.dataset.cmd)));

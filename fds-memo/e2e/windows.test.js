@@ -28,6 +28,8 @@ public static class W {
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int t, uint f);
+  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+  public static bool Top(IntPtr h) { return (GetWindowLong(h, -20) & 8) != 0; }
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);
   public struct R { public int L, T, Rt, B; }
   public static string Text(IntPtr h) { var s = new StringBuilder(200); GetWindowText(h, s, 200); return s.ToString(); }
@@ -126,6 +128,16 @@ d.close()`, path.join(__dirname, '../../src'), path.join(app, 'data/lite_memo.db
     assert.equal(ps('[W]::Find($NOTE).Count'), '1');
     assert.deepEqual(query(`select content, is_open from stickies where id = ${id}`), [['sticky keys bye', 0]]);
     assert.equal(a.proc.exitCode, null);
+  });
+  await t.test('항상 위를 켜면 메모장과 포스트잇이 함께 올라간다', async () => {
+    const tops = () => ps('"$([W]::Top([W]::Find($MAIN)[0])) $([W]::Top([W]::Find($NOTE)[0]))"');
+    assert.equal(tops(), 'False False');
+    await a.main.click('#on-top');
+    await sleep(300);
+    assert.equal(tops(), 'True True');
+    await a.main.click('#on-top');
+    await sleep(300);
+    assert.equal(tops(), 'False False');
   });
   await t.test('한 번 더 실행하면 새로 뜨지 않고 기존 창을 쓴다', async () => {
     const second = spawn(path.join(app, path.basename(EXE)), { env: { ...process.env, APPDATA: dir } });

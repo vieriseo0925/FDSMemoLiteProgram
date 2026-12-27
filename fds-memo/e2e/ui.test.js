@@ -143,18 +143,22 @@ ui('자동완성을 끄거나 Esc를 누르면 바꾸지 않는다', async (p) =
   assert.equal(await p.text(), '신한 농협 ');
 });
 
-ui('금액에 쉼표를 넣되 연도·계좌·고객번호는 두고, 실행 취소가 된다', async (p) => {
-  for (const [typed, want] of [['10000000원', '10,000,000원'], ['50000', '50,000'], ['2026', '2026'], ['123456789012', '123456789012'], ['고객번호 12345', '고객번호 12345'], ['0123', '0123']]) {
+ui('금액에 쉼표와 단위를, 은행명 뒤 계좌에 하이픈을 넣고 다른 숫자는 둔다', async (p) => {
+  for (const [typed, want] of [
+    ['1500000원', '1,500,000원 (150만원)'], ['150000000원', '150,000,000원 (1억 5,000만원)'], ['1234567원', '1,234,567원 (123만 4,567원)'], ['5000원', '5,000원'],
+    ['50000', '50000'], ['2026', '2026'], ['987654321', '987654321'],
+    ['신한은행 110123456789', '신한은행 110-123-456789'], ['우체국: 12345612654321', '우체국: 123456-12-654321'], ['김민수 110123456789', '김민수 110123456789'],
+  ]) {
     await press(p, 'Control+a', 'Delete');
     await p.type(typed + ' ');
     await p.waitForTimeout(30);
     assert.equal(await p.text(), want + ' ');
   }
   await press(p, 'Control+a', 'Delete');
-  await p.type('70000 ');
+  await p.type('70000원 ');
   await p.waitForTimeout(30);
   await press(p, 'Control+z');
-  assert.equal(await p.text(), '70000 ');
+  assert.equal(await p.text(), '70000원 ');
 });
 
 ui('실행 취소가 다른 메모의 내용을 끌어오지 않는다', async (p) => {
@@ -378,6 +382,21 @@ ui('포스트잇: 불러오는 중에 쓴 글을 덮어쓰지 않고, 저장에 
   await p.click('#close');
   await saved('실패해도 남는 글');
   p.errors.length = 0; // 일부러 낸 503
+});
+
+ui('항상 위 설정과 포스트잇 목록 검색', async (p) => {
+  await p.click('#on-top');
+  await p.waitForSelector('#on-top[aria-pressed=true]');
+  await p.go();
+  assert.equal(await p.getAttribute('#on-top', 'aria-pressed'), 'true');
+  for (const content of ['회신 대기', 'ARS 점검']) { const { id } = await p.api('sticky_create'); await p.api('sticky_update', { id, patch: { content } }); }
+  await p.click('#nav-sticky');
+  await p.waitForFunction(() => document.querySelectorAll('.st').length === 2);
+  await p.locator('.find').fill('ars');
+  await p.waitForFunction(() => document.querySelectorAll('.st').length === 1);
+  assert.match(await p.locator('.st').textContent(), /ARS 점검/);
+  await p.locator('.find').fill('없는 말');
+  await p.locator('.empty', { hasText: '찾는 내용이 있는' }).waitFor();
 });
 
 ui('첫 저장을 기다리지 않고 바로 고정하거나 포스트잇을 붙일 수 있다', async (p) => {

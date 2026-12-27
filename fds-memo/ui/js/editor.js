@@ -163,11 +163,22 @@ export class Editor {
     const skip = this.skip === word;
     this.skip = null;
     if (skip) return;
-    const to = (this.auto && this.dict.find(([a]) => a === word)?.[1])
-      || (!/고객\s*(번호|no\.?)?\s*[:：]?\s*$/i.test(b.text.slice(0, m.index)) && formatAmount(word));
+    const prev = /(\S+)\s+$/.exec(b.text.slice(0, m.index))?.[1];
+    const noted = /^\s*\(/.test(b.node.data.slice(b.end)); // 뒤에 이미 (100만원)이 있다
+    const to = (this.auto && this.dict.find(([a]) => a === word)?.[1]) || this.formatAccount(prev, word) || formatAmount(word, !noted);
     if (!to || to === word) return;
     this.replaceBefore(word.length + 1, to + ' ');
     this.converted = word;
+  }
+
+  /** 은행명 바로 뒤에 쓴 숫자를 그 은행의 계좌 형식으로: 신한은행 110123456789 → 110-123-456789 */
+  formatAccount(bank = '', digits) {
+    if (!/^\d{10,14}$/.test(digits)) return null;
+    bank = bank.replace(/[:：)\]]+$/, '');
+    const name = this.accounts[bank] ? bank : this.dict.find(([a]) => a === bank)?.[1];
+    const parts = this.accounts[name]?.find((p) => p.reduce((a, b) => a + b) === digits.length);
+    let at = 0;
+    return parts ? parts.map((n) => digits.slice(at, at += n)).join('-') : null;
   }
 
   // ── 자동완성 창 ──
@@ -358,13 +369,22 @@ export class Editor {
 
 const hooksLink = (ed, l) => ed.hooks.onLink(l.target);
 
-/** 10000000원 → 10,000,000원, 50000 → 50,000. 금액이 아닌 듯하면 null */
-export function formatAmount(word) {
-  const m = /^([1-9][\d,]*)(원?)$/.exec(word);
+/** 1500000원 → 1,500,000원 (150만원). '원'이 없는 숫자는 계좌·고객번호일 수 있어 그대로 둔다. */
+export function formatAmount(word, note = true) {
+  const m = /^([1-9][\d,]*)원$/.exec(word);
   if (!m) return null;
-  const digits = m[1].replace(/,/g, '');
-  if (digits.length < 4) return null;
-  // '원'이 없으면 연도(1900~2099)와 계좌번호 길이의 숫자는 건드리지 않는다.
-  if (!m[2] && (digits.length >= 10 || /^(19|20)\d\d$/.test(digits))) return null;
-  return digits.replace(/\B(?=(\d{3})+$)/g, ',') + m[2];
+  const n = Number(m[1].replace(/,/g, ''));
+  if (n < 1000 || !Number.isSafeInteger(n)) return null;
+  return `${n.toLocaleString('ko-KR')}원` + (note && n >= 10000 ? ` (${korean(n)}원)` : '');
+}
+
+/** 150000000 → 1억 5,000만 */
+export function korean(n) {
+  const out = [];
+  for (const [unit, name] of [[1e12, '조'], [1e8, '억'], [1e4, '만'], [1, '']]) {
+    const q = Math.floor(n / unit);
+    if (q) out.push(q.toLocaleString('ko-KR') + name);
+    n %= unit;
+  }
+  return out.join(' ');
 }
