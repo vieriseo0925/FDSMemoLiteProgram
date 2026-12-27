@@ -57,7 +57,9 @@ fn win_ready(handle: AppHandle, app: State<App>, window: WebviewWindow) -> Res<(
             eprintln!("포스트잇 {}: {e}", s.id);
         }
     }
-    window.set_focus().map_err(text)
+    window.set_focus().map_err(text)?;
+    raise_stickies(&handle, &app.store);
+    Ok(())
 }
 
 #[tauri::command(async)]
@@ -182,6 +184,16 @@ fn open_sticky(handle: &AppHandle, store: &Store, id: i64, focus: bool) -> Res<(
     set_open(store, id, true)
 }
 
+/// 포스트잇은 작업 표시줄에 없으므로, 메인 창 뒤에 가려진 채 시작하지 않게 앞으로 올린다. (포커스는 그대로)
+fn raise_stickies(handle: &AppHandle, store: &Store) {
+    for s in store.stickies().unwrap_or_default().iter().filter(|s| !s.on_top) {
+        if let Some(w) = handle.get_webview_window(&sticky_label(s.id)) {
+            let _ = w.set_always_on_top(true);
+            let _ = w.set_always_on_top(all_on_top(store));
+        }
+    }
+}
+
 /// 저장된 위치가 지금 연결된 모니터 안인지 (모니터를 뺐을 때 창이 사라지지 않게 한다)
 fn on_screen(w: &WebviewWindow, (x, y): (i32, i32)) -> bool {
     w.available_monitors().unwrap_or_default().iter().any(|m| {
@@ -217,6 +229,7 @@ fn create_main(handle: &AppHandle, store: &Store) -> tauri::Result<()> {
         .min_inner_size(860.0, 560.0)
         .always_on_top(all_on_top(store))
         .center()
+        .prevent_overflow()
         .visible(false)
         .build()?;
     let place = store.settings().ok().and_then(|s| serde_json::from_str::<Value>(s.get("window")?).ok());
@@ -225,10 +238,28 @@ fn create_main(handle: &AppHandle, store: &Store) -> tauri::Result<()> {
         if n("w") > 0 && on_screen(&w, (n("x"), n("y"))) {
             w.set_position(PhysicalPosition::new(n("x"), n("y")))?;
             w.set_size(tauri::PhysicalSize::new(n("w") as u32, n("h") as u32))?;
+            fit_screen(&w)?;
         }
         if p["max"] == true {
             w.maximize()?;
         }
+    }
+    Ok(())
+}
+
+/// 해상도나 배율이 바뀌었어도 창이 화면(작업 표시줄 제외)을 벗어나지 않게 줄이고 옮긴다.
+fn fit_screen(w: &WebviewWindow) -> tauri::Result<()> {
+    let Some(m) = w.current_monitor()? else { return Ok(()) };
+    let (area, pos, outer, inner) = (*m.work_area(), w.outer_position()?, w.outer_size()?, w.inner_size()?);
+    let (dw, dh) = (outer.width.saturating_sub(area.size.width), outer.height.saturating_sub(area.size.height));
+    if dw + dh > 0 {
+        w.set_size(tauri::PhysicalSize::new(inner.width - dw, inner.height - dh))?;
+    }
+    let right = area.position.x + (area.size.width - (outer.width - dw)) as i32;
+    let bottom = area.position.y + (area.size.height - (outer.height - dh)) as i32;
+    let to = PhysicalPosition::new(pos.x.clamp(area.position.x, right), pos.y.clamp(area.position.y, bottom));
+    if to != pos {
+        w.set_position(to)?;
     }
     Ok(())
 }

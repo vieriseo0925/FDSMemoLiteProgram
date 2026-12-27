@@ -34,7 +34,7 @@ jobs:
         run: cargo build --locked --release -p fds-memo
       - name: 화면 테스트 준비
         run: |
-          cargo build --locked --example devserver
+          cargo build --locked --release --example devserver
           npm install --no-save --no-package-lock playwright@1.63.0
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
@@ -46,6 +46,7 @@ jobs:
         run: node --test --test-force-exit --test-reporter=spec e2e/ui.test.js
         env:
           E2E_CHANNEL: msedge
+          E2E_PROFILE: release
       - name: 실제 EXE 테스트
         if: ${{ !cancelled() }}
         run: node --test --test-force-exit --test-reporter=spec e2e/windows.test.js

@@ -8,7 +8,7 @@ const { tmpdir } = require('node:os');
 const path = require('node:path');
 const { chromium } = require('playwright');
 
-const BIN = path.join(__dirname, '../target/debug/examples/devserver' + (process.platform === 'win32' ? '.exe' : ''));
+const BIN = path.join(__dirname, `../target/${process.env.E2E_PROFILE || 'debug'}/examples/devserver` + (process.platform === 'win32' ? '.exe' : ''));
 let browser;
 before(async () => { browser = await chromium.launch({ channel: process.env.E2E_CHANNEL }); });
 after(() => browser.close());

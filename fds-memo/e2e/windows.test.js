@@ -33,6 +33,7 @@ public static class W {
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);
   public struct R { public int L, T, Rt, B; }
   public static string Text(IntPtr h) { var s = new StringBuilder(200); GetWindowText(h, s, 200); return s.ToString(); }
+  public static int Order(string t) { int i = 0, at = -1; EnumWindows((h, l) => { i++; if (at < 0 && IsWindowVisible(h) && Text(h) == t) at = i; return true; }, IntPtr.Zero); return at; }
   public static IntPtr[] Find(string t) { var r = new List<IntPtr>(); EnumWindows((h, l) => { if (IsWindowVisible(h) && Text(h) == t) r.Add(h); return true; }, IntPtr.Zero); return r.ToArray(); }
 }
 '@
@@ -52,14 +53,19 @@ const py = (code, ...args) => execFileSync('python', ['-B', '-X', 'utf8', '-c', 
 const query = (sql) => JSON.parse(py('import sqlite3,sys,json; print(json.dumps(sqlite3.connect(sys.argv[1]).execute(sys.argv[2]).fetchall()))', db, sql));
 
 /** EXE를 실행하고 안의 화면(WebView2)에 연결한다. */
-async function start(port) {
-  const proc = spawn(path.join(app, path.basename(EXE)), { env: { ...process.env, APPDATA: dir, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` } });
+const PORT = 9333, POLICY = String.raw`HKCU:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments`;
+async function start() {
+  const proc = spawn(path.join(app, path.basename(EXE)), { env: { ...process.env, APPDATA: dir, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` } });
   proc.done = new Promise((ok) => proc.on('exit', ok));
   const t0 = Date.now();
-  let browser;
+  let browser, error;
   while (!browser) {
-    if (Date.now() - t0 > 40_000) { shot('실패'); throw new Error('화면에 연결하지 못했습니다'); }
-    browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => sleep(200));
+    if (Date.now() - t0 > 30_000) {
+      shot('실패');
+      console.log(ps(`Get-CimInstance Win32_Process -Filter "name like '%webview2%' or name like 'FDS%'" | % { $_.CommandLine }; netstat -ano | Select-String ':${PORT}'`));
+      throw new Error('화면에 연결하지 못했습니다', { cause: error });
+    }
+    browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`).catch((e) => { error = e; return sleep(200); });
   }
   const ctx = browser.contexts()[0];
   const page = async (part) => {
@@ -82,11 +88,25 @@ d.save_free_memo('첫 상담 메모\\n우체국 123456-12-654321\\n\\n═══�
 n = d.create_sticky_note('#F8BBD0'); d.save_sticky_note(n, {'content': '옛 포스트잇', 'color': '#F8BBD0', 'pos_x': 300, 'pos_y': 300, 'width': 220, 'height': 160})
 d.close()`, path.join(__dirname, '../../src'), path.join(app, 'data/lite_memo.db'));
 
-  let a = await start(9333);
+  // 환경 변수가 통하지 않는 WebView2 버전도 있어 정책으로도 디버깅 포트를 연다.
+  const exe = path.basename(EXE);
+  ps(`[void](New-Item -Force -Path '${POLICY}'); Set-ItemProperty '${POLICY}' '${exe}' '--remote-debugging-port=${PORT}'`);
+  t.after(() => ps(`Remove-ItemProperty '${POLICY}' '${exe}'`));
+
+  let a = await start();
   await t.test('이전 파이썬 버전의 메모와 포스트잇을 가져온다', async () => {
     await a.main.waitForFunction(() => document.querySelectorAll('.item').length === 2);
     assert.deepEqual(query('select memo_date from memos where text like "이영희%"'), [['2026-12-01 09:30:00']]);
     assert.equal(await (await a.page('sticky.html')).locator('#text').inputValue(), '옛 포스트잇');
+  });
+  await t.test('창이 화면 밖으로 나가지 않고, 포스트잇이 메인 창 앞에 보인다', async () => {
+    await sleep(500);
+    const [win, area, front] = ps(`$r = New-Object W+R; [void][W]::GetWindowRect([W]::Find($MAIN)[0], [ref]$r); $a = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+      "$($r.L),$($r.T),$($r.Rt),$($r.B)"; "$($a.Left),$($a.Top),$($a.Right),$($a.Bottom)"; [W]::Order($NOTE) -lt [W]::Order($MAIN)`).split(/\r?\n/);
+    const [l, top, r, b] = win.split(',').map(Number), [al, at, ar, ab] = area.split(',').map(Number);
+    t.diagnostic(`창 ${win} / 화면 ${area}`);
+    assert.ok(l >= al - 8 && top >= at && r <= ar + 8 && b <= ab + 8, `창 ${win}, 화면 ${area}`); // 8: Windows의 보이지 않는 테두리
+    assert.equal(front, 'True');
   });
   await t.test('메인 창이 앞에 뜨고, 클릭하지 않아도 바로 입력된다', async () => {
     await sleep(500);
@@ -156,7 +176,7 @@ d.close()`, path.join(__dirname, '../../src'), path.join(app, 'data/lite_memo.db
     assert.match(query('select text from memos where id = 3')[0][0], / 마지막$/);
     assert.deepEqual(query('select x, y, w, h from stickies where id = 1'), [[700, 420, 220, 160]]);
 
-    a = await start(9334);
+    a = await start();
     assert.equal(ps('$r = New-Object W+R; [void][W]::GetWindowRect([W]::Find($MAIN)[0], [ref]$r); "$($r.L),$($r.T)"'), '40,30');
     for (let i = 0; i < 50 && ps('[W]::Find($NOTE).Count') !== '1'; i++) await sleep(100);
     assert.equal(ps('$r = New-Object W+R; [void][W]::GetWindowRect([W]::Find($NOTE)[0], [ref]$r); "$($r.L),$($r.T)"'), '700,420');
