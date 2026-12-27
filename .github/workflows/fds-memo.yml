@@ -54,6 +54,10 @@ jobs:
         if: always()
         with:
           name: FDS-LITE-Memo
-          path: |
-            fds-memo/target/release/FDS-LITE-Memo.exe
-            fds-memo/target/shots/*.png
+          path: fds-memo/target/release/FDS-LITE-Memo.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-screenshots
+          path: fds-memo/target/shots/*.png
+          if-no-files-found: ignore

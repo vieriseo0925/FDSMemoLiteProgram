@@ -1,5 +1,5 @@
 // 메인 화면: 목록·검색·메모 열기·자동 저장
-import { call, win, on, lastFlush, h, icon, toast, fail, setTheme } from './api.js';
+import { call, win, on, codeOf, lastFlush, h, icon, toast, fail, setTheme } from './api.js';
 import { Editor } from './editor.js';
 import { flatten, rangeAt, restore, paint, unpaint, infoRanges } from './doc.js';
 import { openGraph, closeGraph } from './graph.js';
@@ -658,10 +658,10 @@ function bind() {
 
 function onShortcut(e) {
   if (e.isComposing || e.keyCode === 229) {
-    if (e.altKey && e.code === 'Enter') e.preventDefault();
+    if (e.altKey && codeOf(e) === 'Enter') e.preventDefault();
     return;
   }
-  const c = e.ctrlKey, k = e.code;
+  const c = e.ctrlKey, k = codeOf(e);
   const hit = (fn) => { e.preventDefault(); fn(); };
   if (document.querySelector('dialog[open]')) { if (k === 'F5' || (c && 'KeyR KeyP KeyF KeyG KeyJ KeyU'.includes(k))) e.preventDefault(); return; }
   if (e.altKey && !e.shiftKey && (k === 'Enter' || k === 'NumpadEnter')) hit(newMemo);

@@ -1,4 +1,5 @@
 // 메모 편집기: 입력, 자동완성, 금액 서식, [[링크]], 서식
+import { codeOf } from './api.js';
 import { flatten, rangeAt, serialize, restore, paint, infoRanges } from './doc.js';
 
 const exec = (cmd, value) => document.execCommand(cmd, false, value);
@@ -279,7 +280,7 @@ export class Editor {
   // ── 키 ──
   onKey(e) {
     if (!this.editable) return;
-    const k = e.code, composing = e.isComposing || e.keyCode === 229;
+    const k = codeOf(e), composing = e.isComposing || e.keyCode === 229;
     // Windows 한글 입력기는 조합 중에 누른 키를 조합이 끝난 뒤 한 번 더 보낸다.
     if (!composing && this.handled?.k === k && e.timeStamp - this.handled.t < 100) {
       this.handled = null;
@@ -287,7 +288,7 @@ export class Editor {
     }
     this.handled = null;
     if (this.menu && !e.ctrlKey && !e.altKey) {
-      // 한글 조합 중에는 e.key가 'Process'이므로 e.code로 판단한다.
+      // 한글 조합 중에는 e.key가 'Process'이므로 codeOf로 판단한다.
       if (k === 'ArrowDown' || k === 'ArrowUp') {
         e.preventDefault();
         if (composing) this.handled = { k, t: e.timeStamp };

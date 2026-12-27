@@ -1,5 +1,5 @@
 // 포스트잇 창 하나
-import { call, win, on, lastFlush, settle } from './api.js';
+import { call, win, on, codeOf, lastFlush, settle } from './api.js';
 import { STICKY } from './dialogs.js';
 
 const $ = (id) => document.getElementById(id);
@@ -63,7 +63,7 @@ for (const [name, color] of Object.entries(STICKY)) {
 $('close').onclick = async () => { await settle(); await flush(); if (!dirty) await win('sticky_close', { id }); };
 on('close', () => $('close').click()); // Alt+F4
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'F5' || (e.ctrlKey && 'KeyR KeyP KeyF KeyJ KeyU'.split(' ').includes(e.code))) e.preventDefault();
+  if (e.key === 'F5' || (e.ctrlKey && 'KeyR KeyP KeyF KeyJ KeyU'.split(' ').includes(codeOf(e)))) e.preventDefault();
 });
 document.addEventListener('contextmenu', (e) => e.target !== text && e.preventDefault());
 on('flush', () => lastFlush(flush));

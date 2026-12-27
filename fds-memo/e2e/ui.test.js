@@ -386,6 +386,22 @@ ui('포스트잇: 불러오는 중에 쓴 글을 덮어쓰지 않고, 저장에 
   p.errors.length = 0; // 일부러 낸 503
 });
 
+ui('자판 위치 정보가 없는 키(RPA, 화면 키보드)로도 단축키와 제안이 동작한다', async (p) => {
+  const cdp = await p.context().newCDPSession(p);
+  const key = async (key, vk, modifiers = 0) => {
+    for (const type of ['rawKeyDown', 'keyUp']) await cdp.send('Input.dispatchKeyEvent', { type, key, code: '', windowsVirtualKeyCode: vk, modifiers });
+  };
+  await p.type('첫 메모');
+  await key('Enter', 13, 1); // Alt+Enter
+  await p.type('신한');
+  await key('Tab', 9);
+  assert.equal(await p.text(), '신한은행');
+  await key('ArrowDown', 40, 1); // Alt+↓
+  await p.waitForFunction(() => document.querySelector('#page .editor').textContent === '첫 메모');
+  await key('ㄹ', 70, 2); // 한글 상태의 Ctrl+F
+  await p.waitForFunction(() => document.activeElement.id === 'q');
+});
+
 ui('항상 위 설정과 포스트잇 목록 검색', async (p) => {
   await p.click('#on-top');
   await p.waitForSelector('#on-top[aria-pressed=true]');

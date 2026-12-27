@@ -44,6 +44,19 @@ public static class W {
   public static void Move(string t, int x, int y, int w, int h) { SetWindowPos(One(t), IntPtr.Zero, x, y, w, h, w == 0 ? 0x15u : 0x14u); }
   public static void Close(string t) { PostMessage(One(t), 0x10, IntPtr.Zero, IntPtr.Zero); }
   public static void Click(int x, int y) { SetCursorPos(x, y); Thread.Sleep(80); mouse_event(2, 0, 0, 0, IntPtr.Zero); Thread.Sleep(30); mouse_event(4, 0, 0, 0, IntPtr.Zero); Thread.Sleep(250); }
+  [DllImport("user32.dll")] static extern uint MapVirtualKey(uint c, uint t);
+  static void Send(ushort vk, bool up) {
+    var i = new IN[1]; i[0].type = 1; i[0].ki.vk = vk; i[0].ki.scan = (ushort)MapVirtualKey(vk, 0);
+    i[0].ki.flags = (up ? 2u : 0u) | (vk >= 33 && vk <= 46 ? 1u : 0u); // 방향키 등은 확장 키
+    if (SendInput(1, i, 40) != 1) throw new Exception("SendInput " + Marshal.GetLastWin32Error());
+    Thread.Sleep(15);
+  }
+  /** 실제 키보드처럼 누른다: Press(18, 13) = Alt+Enter */
+  public static void Press(params int[] vks) {
+    foreach (int v in vks) Send((ushort)v, false);
+    Array.Reverse(vks);
+    foreach (int v in vks) Send((ushort)v, true);
+  }
   public static void Type(string s) {
     foreach (char c in s) for (uint up = 0; up <= 2; up += 2) {
       var i = new IN[1]; i[0].type = 1;
@@ -135,9 +148,13 @@ d.close()`, path.join(__dirname, '../../src'), path.join(app, 'data/lite_memo.db
   });
   await step('클릭하지 않아도 바로 입력되고 저절로 저장된다', async () => {
     assert.equal(ps('[W]::Front()'), 'FDS LITE 메모');
-    ps(`Keys '%{ENTER}'; Start-Sleep -m 300; [W]::Type("김민수 피해 접수\`n우체국 123456-12-111111 "); Start-Sleep -m 200; [W]::Type('1500000원 ')`);
+    ps(`[W]::Press(18, 13); Start-Sleep -m 300; [W]::Type("김민수 피해 접수\`n우체국 123456-12-111111 "); Start-Sleep -m 200; [W]::Type('1500000원 ')`);
     await until(() => query('select text from memos where id = 3'), [['김민수 피해 접수\n우체국 123456-12-111111 1,500,000원 (150만원) ']]);
     shot('1-메인');
+  });
+  await step('자판 위치 정보가 없는 키(RPA)로도 새 메모를 만든다', async () => {
+    ps(`Keys '%{ENTER}'; Start-Sleep -m 300; [W]::Type('RPA 메모')`);
+    await until(() => query('select text from memos where id = 4'), [['RPA 메모']]);
   });
   await step('저장하면 날짜가 지금 시각으로 바뀐다', async (s) => {
     const [[date]] = query('select memo_date from memos where id = 3');

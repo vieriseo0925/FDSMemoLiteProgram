@@ -33,6 +33,14 @@ export async function lastFlush(flush) {
   win('win_flushed');
 }
 
+/** 누른 키. 한/영 상태와 무관하게 자판 위치(e.code)로 보되, RPA·화면 키보드처럼 위치 정보가 없으면 키 번호로 알아낸다. */
+const KEYS = { 107: 'NumpadAdd', 109: 'NumpadSubtract', 187: 'Equal', 189: 'Minus' };
+export function codeOf(e) {
+  if (e.code) return e.code;
+  const n = e.keyCode;
+  return n >= 65 && n <= 90 ? 'Key' + String.fromCharCode(n) : KEYS[n] ?? e.key;
+}
+
 /** 요소 만들기: h('button.link', { onclick }, '글자', 다른요소) */
 export function h(spec, props = {}, ...children) {
   const [tag, ...cls] = spec.split('.');
