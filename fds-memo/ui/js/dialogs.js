@@ -39,7 +39,7 @@ export function settingsDialog({ boot, settings, clock, set, sync, imported }) {
   const clockText = (c) => (c.source === 'kst' ? `한국표준시 (${c.server})` : '표준시 서버에 연결할 수 없어 Windows 시간을 사용 중입니다.');
   const time = h('small', {}, clockText(clock));
   dialog('설정', [
-    row('테마', null, select(settings.theme ?? 'system', [['system', '시스템 설정 따름'], ['light', '밝게'], ['dark', '어둡게']], (v) => set('theme', v))),
+    row('테마', null, select(settings.theme ?? 'dark', [['dark', '어둡게'], ['light', '밝게'], ['system', 'Windows 설정 따름']], (v) => set('theme', v))),
     row('글꼴', null, select(settings.font_family ?? FONTS[0], FONTS.map((f) => [f, f]), (v) => set('font_family', v))),
     row('글자 크기', null, select(settings.font_size ?? '12', SIZES.map((n) => [String(n), n + 'pt']), (v) => set('font_size', v))),
     row('자동 저장', '입력을 멈춘 뒤 저장하기까지의 시간', select(settings.autosave_ms ?? '700', [['300', '바로'], ['700', '0.7초'], ['2000', '2초'], ['5000', '5초']], (v) => set('autosave_ms', v))),

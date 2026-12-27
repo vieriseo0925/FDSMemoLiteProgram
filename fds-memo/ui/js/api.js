@@ -70,12 +70,12 @@ export const fail = (what) => (e) => { console.error(e); toast(`${what}: ${e?.me
 
 /** 밝게 / 어둡게 / 시스템 */
 const dark = matchMedia('(prefers-color-scheme: dark)');
-let theme = 'system';
+let theme = 'dark';
 export function setTheme(mode = theme) {
   theme = mode;
   const on = mode === 'dark' || (mode === 'system' && dark.matches);
   document.documentElement.dataset.theme = on ? 'dark' : 'light';
-  win('win_theme', { mode }).catch(() => {});
+  win('win_theme', { mode, dark: on }).catch(() => {});
   dispatchEvent(new Event('themechange'));
 }
 dark.addEventListener('change', () => theme === 'system' && setTheme());

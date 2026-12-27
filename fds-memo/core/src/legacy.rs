@@ -211,12 +211,11 @@ pub fn import(store: &Store, path: &Path) -> Result<Imported> {
         g.reload()?;
     }
     for (key, value) in old
-        .prepare("SELECT key, value FROM settings WHERE key IN ('theme','font_size','font_family')")?
+        .prepare("SELECT key, value FROM settings WHERE key IN ('font_size','font_family')")?
         .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
         .flatten()
     {
         if !store.settings()?.contains_key(&key) {
-            let value = if key == "theme" { value.to_lowercase() } else { value };
             store.set_setting(&key, &value)?;
         }
     }

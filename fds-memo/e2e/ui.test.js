@@ -42,8 +42,9 @@ function ui(name, fn) {
       assert.deepEqual(errors, []);
     } finally {
       await ctx.close();
-      srv.kill();
-      rmSync(dir, { recursive: true, force: true });
+      // Windows에서는 서버가 완전히 끝나야 DB 파일을 지울 수 있다.
+      await new Promise((ok) => { srv.on('exit', ok); srv.kill(); });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   }]);
 }
@@ -336,13 +337,14 @@ ui('이어보기·그래프·설정·도움말이 열린다', async (p) => {
   assert.ok(await p.locator('.graph-empty').isHidden());
   await p.click('#nav-graph');
   await p.click('#nav-settings');
-  await p.locator('dialog select').first().selectOption('dark');
   assert.equal(await p.evaluate(() => document.documentElement.dataset.theme), 'dark');
+  await p.locator('dialog select').first().selectOption('light');
+  assert.equal(await p.evaluate(() => document.documentElement.dataset.theme), 'light');
   await press(p, 'Escape', 'F1');
   assert.match(await p.locator('dialog').textContent(), /초성으로 찾기/);
   await press(p, 'Escape');
   await p.go();
-  assert.equal(await p.evaluate(() => document.documentElement.dataset.theme), 'dark');
+  assert.equal(await p.evaluate(() => document.documentElement.dataset.theme), 'light');
 });
 
 ui('포스트잇: 만들고, 쓰고, 색을 바꾸면 저장된다', async (p) => {

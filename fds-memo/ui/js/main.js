@@ -24,7 +24,7 @@ async function start() {
   const b = await call('bootstrap');
   S.settings = b.settings;
   S.boot = b;
-  setTheme(S.settings.theme ?? 'system');
+  setTheme(S.settings.theme ?? 'dark');
   b.memos.forEach((r) => S.rows.set(r.id, r));
 
   ed = new Editor($('page'), $('popup'), {

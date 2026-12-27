@@ -174,7 +174,7 @@ fn imports_python_version() {
     assert_eq!(m.row.account.unwrap().bank, "국민은행");
     let st = &s.stickies().unwrap()[0];
     assert_eq!((st.color.as_str(), st.on_top, st.x), ("pink", true, Some(10)));
-    assert_eq!(s.settings().unwrap()["theme"], "dark");
+    assert!(!s.settings().unwrap().contains_key("theme")); // 테마는 새 프로그램의 기본값을 쓴다
 }
 
 /// 많은 메모에서도 색인과 검색이 빠른지 확인한다. (측정값은 `--release -- --nocapture`로 본다)

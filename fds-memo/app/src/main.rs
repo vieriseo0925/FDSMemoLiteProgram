@@ -15,12 +15,15 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, State, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    window::Color, AppHandle, Emitter, Manager, PhysicalPosition, State, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
     WindowEvent,
 };
 
 const APP_DIR: &str = "FDS LITE Memo";
 const DB_FILE: &str = "fds_memo.db";
+/// ui/base.css의 --paper와 같은 색
+const DARK: Color = Color(0x1d, 0x20, 0x25, 255);
+const LIGHT: Color = Color(255, 255, 255, 255);
 
 struct App {
     store: Arc<Store>,
@@ -58,7 +61,9 @@ fn win_ready(handle: AppHandle, app: State<App>, window: WebviewWindow) -> Res<(
 }
 
 #[tauri::command(async)]
-fn win_theme(window: WebviewWindow, mode: String) -> Res<()> {
+fn win_theme(window: WebviewWindow, mode: String, dark: bool) -> Res<()> {
+    // 창 크기를 바꿀 때 잠깐 드러나는 바탕도 화면과 같은 색으로 둔다.
+    window.set_background_color(Some(if dark { DARK } else { LIGHT })).map_err(text)?;
     let theme = match mode.as_str() {
         "dark" => Some(Theme::Dark),
         "light" => Some(Theme::Light),
