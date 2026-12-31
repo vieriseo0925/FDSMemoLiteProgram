@@ -1,0 +1,56 @@
+/* 색과 공통 요소. 색은 의미(피해·의심·확인·정상)를 전하는 곳에만 쓴다. */
+:root {
+  --side: #f3f4f6; --paper: #fff; --raise: #fff; --line: #dfe3e8; --hover: #e8ebef;
+  --ink: #1b1f26; --ink2: #556070; --ink3: #737d8c;
+  --accent: #1d3a5f; --on-accent: #fff; --select: #dde7f3; --focus: #3f73b3;
+  --find: #ffe066; --find-now: #ff922b; --danger: #c92a2a;
+  --red: #c92a2a; --red-b: #fde8e8; --orange: #b84300; --orange-b: #ffecdf;
+  --amber: #7d5a00; --amber-b: #fdf1c7; --sky: #0b6b80; --sky-b: #dcf3f8;
+  --blue: #1a5bbd; --blue-b: #e2ecfc; --green: #1f7233; --green-b: #e0f5e5;
+  --shadow: 0 8px 28px #14203026, 0 1px 3px #1420301f;
+  --ui: "Segoe UI Variable Text", "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", "NanumGothic", sans-serif;
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --side: #16181c; --paper: #1d2025; --raise: #262a31; --line: #31363f; --hover: #292d35;
+  --ink: #e4e7eb; --ink2: #aab2be; --ink3: #8a93a1;
+  --accent: #9dbfe6; --on-accent: #10202f; --select: #2a3b50; --focus: #7ba7d9;
+  --find: #7a6200; --find-now: #b85c00; --danger: #ff8787;
+  --red: #ff8f8f; --red-b: #452327; --orange: #ffa96b; --orange-b: #432b1c;
+  --amber: #f2cb57; --amber-b: #3b3218; --sky: #6fd0e4; --sky-b: #173842;
+  --blue: #8db8ff; --blue-b: #1f3152; --green: #7fd694; --green-b: #1c3a25;
+  --shadow: 0 8px 28px #0009, 0 1px 3px #0008;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body { font: 13px/1.5 var(--ui); color: var(--ink); background: var(--paper); overflow: hidden; -webkit-user-select: none; user-select: none; }
+button, input, select { font: inherit; color: inherit; }
+button { border: 0; background: none; padding: 0; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.i { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; display: block; }
+.icon { width: 32px; height: 32px; border-radius: 6px; display: inline-grid; place-items: center; color: var(--ink2); }
+.icon.small { width: 26px; height: 26px; }
+.icon:hover { background: var(--hover); color: var(--ink); }
+.icon[aria-pressed="true"], .icon[aria-expanded="true"] { background: var(--select); color: var(--accent); }
+.primary { background: var(--accent); color: var(--on-accent); border-radius: 7px; }
+.primary:hover { filter: brightness(1.12); }
+.soft { padding: 5px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--raise); }
+.soft:hover { background: var(--hover); }
+.link { color: var(--ink2); padding: 2px 4px; border-radius: 4px; }
+.link:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.danger, .link.danger:hover { color: var(--danger); }
+.muted { color: var(--ink3); }
+.grow { flex: 1; }
+input, select { background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; min-width: 0; }
+input:focus, select:focus { outline: 2px solid var(--focus); outline-offset: -1px; }
+input::placeholder { color: var(--ink3); }
+kbd { font: inherit; font-size: 11px; padding: 0 5px; border: 1px solid var(--line); border-radius: 4px; background: var(--raise); color: var(--ink2); }
+::-webkit-scrollbar { width: 12px; height: 12px; }
+::-webkit-scrollbar-thumb { background: #8a93a166; border: 3px solid transparent; background-clip: padding-box; border-radius: 6px; }
+::-webkit-scrollbar-thumb:hover { background-color: #8a93a1b0; }
+@media (prefers-reduced-motion: no-preference) {
+  .popover, dialog[open], .toast { animation: pop .12s ease-out; }
+  @keyframes pop { from { opacity: 0; transform: translateY(4px); } }
+}

@@ -1,0 +1,29 @@
+[package]
+name = "fds-memo"
+version.workspace = true
+edition.workspace = true
+description = "FDS LITE 메모"
+
+[[bin]]
+name = "FDS-LITE-Memo"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+fds-memo-core = { path = "../core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# custom-protocol: 화면 파일을 EXE 안에 넣어 실행한다.
+tauri = { version = "2", features = ["custom-protocol"] }
+tauri-plugin-single-instance = "2"
+
+[target.'cfg(windows)'.dependencies]
+rfd = "0.15"
+webview2-com = "0.39"
+windows-version = "0.1"
+windows = { version = "0.62", features = [
+    "Win32_Foundation", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_System_LibraryLoader",
+    "Win32_System_ProcessStatus", "Win32_System_Threading",
+] }

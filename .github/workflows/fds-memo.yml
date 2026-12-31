@@ -1,0 +1,63 @@
+name: FDS LITE 메모 (Windows)
+
+on:
+  push:
+    paths: ['fds-memo/**', '.github/workflows/fds-memo.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fds-memo-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: fds-memo
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        id: cache
+        with: &cache
+          path: |
+            ~/.cargo/registry
+            fds-memo/target
+          key: win-${{ hashFiles('fds-memo/Cargo.lock', 'fds-memo/Cargo.toml') }}
+      - name: 데이터·검색 테스트
+        run: cargo test --locked
+      - name: EXE 만들기
+        run: cargo build --locked --release -p fds-memo
+      - name: 화면 테스트 준비
+        run: |
+          cargo build --locked --release --example devserver
+          npm install --no-save --no-package-lock playwright@1.63.0
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
+      # 뒤의 테스트가 실패해도 다음 실행이 빨라지도록 여기서 저장한다
+      - uses: actions/cache/save@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with: *cache
+      - name: 화면 테스트 (Edge)
+        run: node --test --test-force-exit --test-reporter=spec e2e/ui.test.js
+        env:
+          E2E_CHANNEL: msedge
+          E2E_PROFILE: release
+      - name: 실제 EXE 테스트
+        if: ${{ !cancelled() }}
+        run: node --test --test-force-exit --test-reporter=spec e2e/windows.test.js
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: FDS-LITE-Memo
+          path: fds-memo/target/release/FDS-LITE-Memo.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-screenshots
+          path: fds-memo/target/shots/*.png
+          if-no-files-found: ignore
