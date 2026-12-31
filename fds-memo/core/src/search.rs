@@ -751,7 +751,7 @@ fn snippet(text: &[char], d: &Doc, hits: &[Hit]) -> Vec<Segment> {
         }
         // 번호나 낱말 중간에서 시작하지 않도록 띄어쓰기 다음부터 보여 준다.
         let start = h.s.saturating_sub(20).max(body).max(shown_to);
-        let space = (start > body).then(|| text[start..h.s].iter().position(|c| c.is_whitespace())).flatten();
+        let space = (start > body).then(|| text[start..h.s.max(start)].iter().position(|c| c.is_whitespace())).flatten();
         let from = start + space.map_or(0, |p| p + 1);
         let to = (h.e + 40).min(text.len());
         if from > shown_to.max(body) {

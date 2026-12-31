@@ -1,18 +1,19 @@
 //! FDS LITE 메모 - 창 관리. 데이터 처리는 모두 fds-memo-core에 있다.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod crash;
 mod dialog;
 
 use fds_memo_core::{
     api,
     clock::Clock,
-    db::{StickyPatch, Store},
-    legacy,
+    db::{Error, StickyPatch, Store},
+    legacy, log,
 };
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::{
     window::Color, AppHandle, Emitter, Manager, PhysicalPosition, State, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
@@ -29,6 +30,8 @@ struct App {
     store: Arc<Store>,
     /// 첫 화면에 보여 줄 안내 (기존 메모를 가져온 결과)
     notice: Mutex<Option<String>>,
+    /// 기본 폴더로 화면을 만들지 못했을 때 대신 쓰는 WebView2 폴더
+    spare: OnceLock<PathBuf>,
     quitting: AtomicBool,
     flushed: AtomicUsize,
 }
@@ -42,19 +45,33 @@ fn text<E: std::fmt::Display>(e: E) -> String {
 
 #[tauri::command(async)]
 fn api(app: State<App>, cmd: String, args: Value) -> Res<Value> {
-    api::dispatch(&app.store, &cmd, &args).map_err(text)
+    // 처리하다 멈추면 화면이 답을 영영 기다리므로 오류로 바꿔 돌려준다. (이유는 기록에 남는다)
+    let run = std::panic::AssertUnwindSafe(|| api::dispatch(&app.store, &cmd, &args));
+    std::panic::catch_unwind(run).unwrap_or_else(|_| {
+        log::line(format!("명령 '{cmd}'을(를) 처리하지 못함"));
+        Err(Error("프로그램 내부 오류입니다.".into()))
+    }).map_err(text)
+}
+
+/// 화면(JavaScript)에서 난 오류를 기록한다.
+#[tauri::command(async)]
+fn win_log(window: WebviewWindow, msg: String) {
+    log::line(format!("화면 오류({}): {}", window.label(), msg.chars().take(300).collect::<String>()));
 }
 
 /// 화면이 준비되면 창을 보여 주고 열려 있던 포스트잇을 되살린다.
 #[tauri::command(async)]
 fn win_ready(handle: AppHandle, app: State<App>, window: WebviewWindow) -> Res<()> {
     window.show().map_err(text)?;
+    log::line("화면 표시됨");
+    #[cfg(windows)]
+    crash::log_foreign_modules();
     if let Some(msg) = app.notice.lock().unwrap().take() {
         let _ = window.emit("notice", msg);
     }
     for s in app.store.stickies().map_err(text)?.into_iter().filter(|s| s.is_open) {
         if let Err(e) = open_sticky(&handle, &app.store, s.id, false) {
-            eprintln!("포스트잇 {}: {e}", s.id);
+            log::line(format!("포스트잇 {}을(를) 열지 못함: {e}", s.id));
         }
     }
     window.set_focus().map_err(text)?;
@@ -153,7 +170,7 @@ fn open_sticky(handle: &AppHandle, store: &Store, id: i64, focus: bool) -> Res<(
     }
     let s = store.sticky(id).map_err(text)?;
     let url = WebviewUrl::App(format!("sticky.html?id={id}").into());
-    let w = WebviewWindowBuilder::new(handle, sticky_label(id), url)
+    let w = window_builder(handle, &sticky_label(id), url)
         .title("포스트잇")
         .decorations(false)
         .shadow(true)
@@ -222,8 +239,20 @@ fn show_main(handle: &AppHandle) {
     }
 }
 
+/// 모든 창에 공통인 설정. 화면 파일을 읽기 전부터 오류를 기록한다.
+fn window_builder<'a>(handle: &'a AppHandle, label: &str, url: WebviewUrl) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
+    const REPORT: &str = "{ const send = (msg) => window.__TAURI_INTERNALS__.invoke('win_log', { msg: String(msg) }).catch(() => {});
+        addEventListener('error', (e) => send(`${e.message} (${e.filename}:${e.lineno})`));
+        addEventListener('unhandledrejection', (e) => send(e.reason?.stack ?? e.reason)); }";
+    let b = WebviewWindowBuilder::new(handle, label, url).initialization_script(REPORT);
+    match handle.state::<App>().spare.get() {
+        Some(dir) => b.data_directory(dir.clone()),
+        None => b,
+    }
+}
+
 fn create_main(handle: &AppHandle, store: &Store) -> tauri::Result<()> {
-    let w = WebviewWindowBuilder::new(handle, "main", WebviewUrl::App("index.html".into()))
+    let w = window_builder(handle, "main", WebviewUrl::App("index.html".into()))
         .title("FDS LITE 메모")
         .inner_size(1280.0, 820.0)
         .min_inner_size(860.0, 560.0)
@@ -244,7 +273,40 @@ fn create_main(handle: &AppHandle, store: &Store) -> tauri::Result<()> {
             w.maximize()?;
         }
     }
+    #[cfg(windows)]
+    crash::watch_engine(&w);
     Ok(())
+}
+
+/// 메인 창을 만든다. WebView2 폴더가 망가졌거나 쓸 수 없으면 새 폴더로 한 번 더 해 본다.
+/// (메모와 설정은 DB에 있으므로 폴더가 바뀌어도 잃는 것이 없다)
+fn open_main(handle: &AppHandle, store: &Store) -> tauri::Result<()> {
+    log::line("화면 만드는 중");
+    let Err(first) = create_main(handle, store) else { return Ok(()) };
+    log::line(format!("화면을 만들지 못함: {first}"));
+    log::line("새 WebView2 폴더로 다시 만드는 중");
+    let _ = handle.state::<App>().spare.set(store.path.with_file_name("WebView2"));
+    create_main(handle, store)
+}
+
+/// 화면 엔진이 막혀 답이 없으면 프로그램이 보이지 않는 채로 남는다. 그럴 때 알린다.
+fn watch_start() -> Arc<AtomicBool> {
+    let made = Arc::new(AtomicBool::new(false));
+    let done = made.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(25));
+        if done.load(SeqCst) {
+            return;
+        }
+        log::line("화면 엔진이 25초째 응답하지 않음");
+        let msg = "화면을 준비하는 데 오래 걸리고 있습니다. 계속 기다릴까요?\n\n\
+                   여러 번 되풀이되면 보안 프로그램이 Microsoft Edge WebView2(msedgewebview2.exe)를 막고 있을 수 있습니다.";
+        if !dialog::confirm(&dialog::with_log(msg)) {
+            log::line("기다리지 않고 종료함");
+            std::process::exit(1);
+        }
+    });
+    made
 }
 
 /// 해상도나 배율이 바뀌었어도 창이 화면(작업 표시줄 제외)을 벗어나지 않게 줄이고 옮긴다.
@@ -297,6 +359,7 @@ fn quit(handle: &AppHandle) {
                 None => save_main_place(w, &app.store),
             }
         }
+        log::end();
         handle.exit(0);
     });
 }
@@ -322,6 +385,7 @@ fn import_nearby(store: &Store, exe_dir: &Path) -> Option<String> {
     }
     let near = [exe_dir.join("data"), exe_dir.join("../data"), exe_dir.to_path_buf()];
     let old = near.iter().map(|d| d.join("lite_memo.db")).find(|p| p.exists())?;
+    log::line("이전 버전의 메모 가져오는 중");
     Some(match legacy::import(store, &old) {
         Ok(r) if r.memos + r.stickies == 0 => return None,
         Ok(r) => format!("이전 버전의 메모 {}건, 포스트잇 {}개를 가져왔습니다.", r.memos, r.stickies),
@@ -335,43 +399,69 @@ fn keep_time(handle: AppHandle, store: Arc<Store>) {
         let ok = store.clock.sync();
         let _ = handle.emit("clock", store.clock.info());
         if let Err(e) = store.backup_daily() {
-            eprintln!("백업 실패: {e}");
+            log::line(format!("백업 실패: {e}"));
         }
         std::thread::sleep(Duration::from_secs(if ok { 3600 } else { 300 }));
     });
 }
 
 fn main() {
-    if tauri::webview_version().is_err() {
-        return dialog::webview_missing();
+    let mut args = std::env::args().skip(1);
+    if args.next().as_deref() == Some(crash::NOTICE_ARG) {
+        return dialog::error(&args.next().unwrap_or_default());
     }
     let exe = std::env::current_exe().unwrap_or_default();
     let exe_dir = exe.parent().unwrap_or(Path::new(".")).to_path_buf();
     let path = db_path(&exe_dir);
+    log::init(path.parent().unwrap_or(&exe_dir));
+    log::line(format!("시작: 버전 {}, {}", env!("CARGO_PKG_VERSION"), exe.display()));
+    crash::watch();
+    crash::log_environment();
+    if tauri::webview_version().is_err() {
+        return dialog::webview_missing();
+    }
 
     let result = tauri::Builder::default()
         // 두 번 실행하면 이미 떠 있는 창을 앞으로 가져온다. (같은 메모를 두 프로그램이 덮어쓰지 않게)
-        .plugin(tauri_plugin_single_instance::init(|handle, _, _| show_main(handle)))
+        .plugin(tauri_plugin_single_instance::init(|handle, _, _| {
+            log::line("또 실행되어 이 창을 앞으로 가져옴");
+            show_main(handle)
+        }))
         .invoke_handler(tauri::generate_handler![
-            api, win_ready, win_theme, win_open_folder, win_pick_legacy, win_open_memo, win_flushed,
+            api, win_log, win_ready, win_theme, win_open_folder, win_pick_legacy, win_open_memo, win_flushed,
             win_on_top, sticky_open, sticky_close, sticky_on_top
         ])
         .setup(move |app| {
+            log::begin();
             let store = match Store::open(&path, Arc::new(Clock::default())) {
                 Ok(s) => Arc::new(s),
                 Err(e) => {
-                    dialog::error(&format!("메모 파일을 열 수 없습니다.\n\n{}\n{e}", path.display()));
+                    dialog::fatal(&format!("메모 파일을 열 수 없습니다.\n\n{}\n{e}", path.display()));
                     std::process::exit(1);
                 }
             };
+            log::line("메모 파일 열림");
             let notice = import_nearby(&store, &exe_dir);
+            if let Some(n) = &notice {
+                log::line(n);
+            }
             app.manage(App {
                 store: store.clone(),
                 notice: Mutex::new(notice),
+                spare: OnceLock::new(),
                 quitting: AtomicBool::new(false),
                 flushed: AtomicUsize::new(0),
             });
-            create_main(app.handle(), &store)?;
+            let made = watch_start();
+            let opened = open_main(app.handle(), &store);
+            made.store(true, SeqCst);
+            if let Err(e) = opened {
+                dialog::fatal(&format!(
+                    "화면을 만들지 못해 시작할 수 없습니다.\n{e}\n\n\
+                     보안 프로그램이 Microsoft Edge WebView2(msedgewebview2.exe)를 막았거나 WebView2가 손상되었을 수 있습니다."
+                ));
+                std::process::exit(1);
+            }
             keep_time(app.handle().clone(), store);
             // 화면을 불러오다 문제가 생겨도 창이 숨은 채 남지 않게 한다.
             let handle = app.handle().clone();
@@ -379,6 +469,7 @@ fn main() {
                 std::thread::sleep(Duration::from_secs(5));
                 if let Some(w) = handle.get_webview_window("main") {
                     if !w.is_visible().unwrap_or(true) {
+                        log::line("화면이 5초 안에 준비되지 않아 그대로 표시함");
                         let _ = w.show();
                     }
                 }
@@ -408,6 +499,6 @@ fn main() {
         })
         .run(tauri::generate_context!());
     if let Err(e) = result {
-        dialog::error(&format!("프로그램을 시작할 수 없습니다.\n\n{e}"));
+        dialog::fatal(&format!("프로그램을 시작할 수 없습니다.\n\n{e}"));
     }
 }

@@ -6,4 +6,5 @@ pub mod db;
 pub mod dict;
 pub mod extract;
 pub mod legacy;
+pub mod log;
 pub mod search;

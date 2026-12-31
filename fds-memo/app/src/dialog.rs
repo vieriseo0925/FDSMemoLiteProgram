@@ -1,5 +1,6 @@
 //! Windows 기본 대화 상자
 
+use fds_memo_core::log;
 use std::path::PathBuf;
 use tauri::WebviewWindow;
 
@@ -49,13 +50,26 @@ mod os {
     }
 }
 
-pub use os::{error, open, pick_db};
+pub use os::{confirm, error, open, pick_db};
+
+pub fn with_log(msg: &str) -> String {
+    match log::path() {
+        Some(p) => format!("{msg}\n\n이유를 찾는 데 필요한 기록 파일 (메모 내용은 들어 있지 않습니다):\n{}", p.display()),
+        None => msg.to_string(),
+    }
+}
+
+/// 더 진행할 수 없는 문제. 기록하고 알린다.
+pub fn fatal(msg: &str) {
+    log::line(format!("안내: {msg}"));
+    error(&with_log(msg));
+}
 
 pub fn webview_missing() {
     let msg = "화면을 표시하는 데 필요한 Microsoft Edge WebView2가 이 PC에 없습니다.\n\
                (Windows 11과 최신 Windows 10에는 기본으로 들어 있습니다)\n\n\
                Microsoft에서 설치 파일을 내려받을까요? 설치한 뒤 다시 실행해 주세요.";
-    if os::confirm(msg) {
+    if confirm(msg) {
         let _ = open(WEBVIEW2);
     }
 }

@@ -21,3 +21,9 @@ tauri-plugin-single-instance = "2"
 
 [target.'cfg(windows)'.dependencies]
 rfd = "0.15"
+webview2-com = "0.39"
+windows-version = "0.1"
+windows = { version = "0.62", features = [
+    "Win32_Foundation", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_System_LibraryLoader",
+    "Win32_System_ProcessStatus", "Win32_System_Threading",
+] }

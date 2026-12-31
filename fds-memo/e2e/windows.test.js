@@ -104,8 +104,10 @@ async function until(read, want, ms = 8000) {
 }
 const count = (t) => ps(`[W]::Count(${t})`);
 
-function launch() {
-  const proc = spawn(path.join(app, path.basename(EXE)), { env: { ...process.env, APPDATA: dir } });
+const log = (where = data) => fs.readFileSync(path.join(where, 'FDS-LITE-Memo-log.txt'), 'utf8');
+
+function launch(env = {}) {
+  const proc = spawn(path.join(app, path.basename(EXE)), { env: { ...process.env, APPDATA: dir, ...env } });
   proc.done = new Promise((ok) => proc.on('exit', ok));
   return proc;
 }
@@ -117,7 +119,7 @@ async function start() {
 }
 const exited = (proc, ms) => Promise.race([proc.done.then(() => true), sleep(ms).then(() => false)]);
 
-test('EXE 하나로 실행된다', { timeout: 300_000 }, async (t) => {
+test('EXE 하나로 실행된다', { timeout: 420_000 }, async (t) => {
   ps(`Add-Type -OutputAssembly '${dll}' -TypeDefinition @'\n${CSHARP}\n'@`);
   fs.mkdirSync(app);
   fs.copyFileSync(EXE, path.join(app, path.basename(EXE)));
@@ -196,6 +198,7 @@ d.close()`, path.join(__dirname, '../../src'), path.join(app, 'data/lite_memo.db
   await step('한 번 더 실행하면 새로 뜨지 않고 기존 창을 쓴다', async () => {
     assert.ok(await exited(launch(), 8000));
     assert.equal(count('$MAIN'), '1');
+    assert.match(log(), /또 실행되어/);
   });
   await step('쓰자마자 창을 닫아도 저장되고, 위치를 기억한다', async () => {
     ps(`[W]::Move($NOTE, 700, 420, 0, 0); [W]::Move($MAIN, 40, 30, 980, 640)`);
@@ -211,6 +214,48 @@ d.close()`, path.join(__dirname, '../../src'), path.join(app, 'data/lite_memo.db
     assert.equal(ps('[W]::Rect($MAIN)'), '40,30,1020,670');
     assert.match(ps('[W]::Rect($NOTE)'), /^700,420,/);
     shot('4-다시-실행');
+    ps('[W]::Close($MAIN)');
+    assert.ok(await exited(proc, 5000));
+  });
+  await step('실행 기록이 남고, 메모 내용과 계정 폴더는 들어 있지 않다', async (s) => {
+    s.diagnostic('\n' + log());
+    for (const line of [/시작: 버전 /, /WebView2 \d/, /화면 표시됨/, /정상 종료/]) assert.match(log(), line);
+    for (const secret of ['이영희', '김민수', '123456', '회신', '마지막 ', os.homedir()]) assert.ok(!log().includes(secret), secret);
+    assert.doesNotMatch(log(), /오류|멈춤|멈췄/);
+  });
+  await step('강제로 꺼지면 다음 실행 때 어디서 멈췄는지 기록한다', async () => {
+    proc = await start();
+    proc.kill();
+    assert.ok(await exited(proc, 5000));
+    proc = await start();
+    assert.match(log(), /지난 실행이 종료 기록 없이 멈췄습니다.*마지막 기록: .*(외부 DLL|화면 표시됨)/);
+    ps('[W]::Close($MAIN)');
+    assert.ok(await exited(proc, 5000));
+  });
+  await step('메모 폴더를 쓸 수 없으면 이유를 보여 주고 임시 폴더에 기록한다', async () => {
+    const file = path.join(dir, 'file'), temp = path.join(dir, 'temp');
+    fs.writeFileSync(file, '');
+    fs.mkdirSync(temp);
+    proc = launch({ APPDATA: file, TEMP: temp, TMP: temp });
+    await until(() => count('$MAIN'), '1');
+    shot('5-폴더-오류');
+    assert.match(log(temp), /메모 파일을 열 수 없습니다/);
+    ps('[W]::Close($MAIN)');
+    assert.ok(await exited(proc, 5000));
+    assert.equal(proc.exitCode, 1);
+  });
+  // 이 PC의 실제 WebView2 폴더를 바꾸므로 자동 검사용 PC에서만 한다.
+  if (process.env.CI) await step('WebView2 폴더가 망가져도 새 폴더로 시작한다', async (s) => {
+    const profile = path.join(process.env.LOCALAPPDATA, 'kr.fdslite.memo');
+    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 300 });
+    fs.mkdirSync(profile);
+    fs.writeFileSync(path.join(profile, 'EBWebView'), '');
+    const before = log().length, t0 = Date.now();
+    proc = launch();
+    await until(() => /화면 표시됨/.test(log().slice(before)), true, 100_000);
+    s.diagnostic(`${Date.now() - t0}ms\n${log().slice(before)}`);
+    shot('6-새-폴더');
+    assert.ok(fs.existsSync(path.join(data, 'WebView2')));
     ps('[W]::Close($MAIN)');
     assert.ok(await exited(proc, 5000));
   });

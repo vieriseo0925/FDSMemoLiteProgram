@@ -981,7 +981,7 @@ dependencies = [
 
 [[package]]
 name = "fds-memo"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "fds-memo-core",
  "rfd",
@@ -990,11 +990,14 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-single-instance",
+ "webview2-com",
+ "windows",
+ "windows-version",
 ]
 
 [[package]]
 name = "fds-memo-core"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "chrono",
  "regex",
